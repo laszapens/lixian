@@ -1,16 +1,9 @@
 // Lixian (离弦) - NNUE evaluation.
 //
-// Design: two-perspective feature-transformer-lite.
-//   features  768 per perspective (12 piece types x 64 squares, mirrored)
-//   L1        256 units per perspective, incrementally maintained
-//   L2         32 units, ReLU on the concatenated 512-wide vector
-//   output    a single head; a mg/eg split was tried first but the endgame head
-//             never received enough signal and poisoned low-material positions
-//
-// Everything is float32. A quantised variant would save memory bandwidth, but
-// the trainer and the engine must agree bit-for-bit or the net silently
-// misbehaves; float makes that contract trivially verifiable and costs only
-// ~1.6 MB of weights.
+// Piece-square features are mirrored for each absolute color. The two
+// accumulators are concatenated in side-to-move order. Build definitions select
+// 256/32 or 64/16 layers, an optional bounded residual, and int16 inference.
+// On-disk arrays remain float32; shape and semantic mode are checked on load.
 #pragma once
 
 #include "position.h"
@@ -23,15 +16,26 @@
 namespace NNUE {
 
 constexpr int INPUT_DIM = 768;
-constexpr int L1 = 256;
-constexpr int L2 = 32;
+#ifndef LIXIAN_L1
+#define LIXIAN_L1 256
+#endif
+#ifndef LIXIAN_L2
+#define LIXIAN_L2 32
+#endif
+constexpr int L1 = LIXIAN_L1;
+constexpr int L2 = LIXIAN_L2;
+static_assert(L1 % 16 == 0 && L2 % 16 == 0, "SIMD dimensions must be multiples of 16");
 
 struct Accumulator {
+#if defined(LIXIAN_QUANTIZED)
+    int16_t v[2][L1];
+#else
     float v[2][L1];
-    // Cached ReLU of `v`, refreshed lazily by evaluate(). Keeping it here means
-    // a node whose accumulator did not change costs only the 32x512 projection,
-    // which is the dominant term.
+#endif
+    // Float inference caches ReLU; integer inference applies it in vector lanes.
+#if !defined(LIXIAN_QUANTIZED)
     mutable float act[2][L1];
+#endif
     mutable bool actValid = false;
 };
 
@@ -43,6 +47,11 @@ struct Network {
     std::vector<float> b2;    // [L2]
     std::vector<float> w3;  // [L2]
     float b3 = 0;
+#if defined(LIXIAN_QUANTIZED)
+    std::vector<int16_t> qw1, qb1, qw2;
+    float qscale1 = 1;
+    float qscale2[L2] = {};
+#endif
     // Score -> centipawn calibration: the net is trained on q = cp / scale.
     float scale = 400.0f;
 

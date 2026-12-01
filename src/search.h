@@ -91,10 +91,7 @@ private:
     uint64_t nodes = 0;
     int seldepth = 0;
     int contempt = 0;
-    // Default 0: the current net is positionally sound but its inference cost
-    // (2 us vs 0.18 us for the hand-written eval) costs 5-6 plies of depth, and
-    // measured strength is clearly worse. Kept as an opt-in research path via
-    // LIXIAN_NNUE_WEIGHT. See README.
+    // A newly trained network stays opt-in until fixed-time games validate it.
     int nnueWeight = 0;
 
     int rootColor = WHITE;
@@ -103,9 +100,7 @@ private:
     int64_t hardMs = 0;
 
     std::vector<RootMove> rootMoves;
-    // One NNUE accumulator per ply. Same shape as Stockfish's layout: each ply
-    // owns its buffer, children are derived by applying the move's delta, so
-    // there is no per-node memcpy of the whole accumulator.
+    // Each child copies its parent's accumulator before applying piece deltas.
     std::vector<NNUE::Accumulator> acc;
     Move killers[MAX_PLY][2] = {};
     Move counterMoves[COLOR_NB][64][64] = {};

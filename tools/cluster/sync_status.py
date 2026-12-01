@@ -21,9 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 NNUE_DIR = os.path.join(ROOT, "tools", "nnue")
 
-SSH_HOST = os.environ.get("LX_SSH_HOST", "ac0kv0924k@eshell111.hpccube.com")
-SSH_PORT = os.environ.get("LX_SSH_PORT", "65082")
-SSH_KEY = os.environ.get("LX_SSH_KEY", os.path.expanduser("~/.ssh/scnet_nw"))
+SSH_HOST = os.environ.get("LX_SSH_HOST", "")
+SSH_PORT = os.environ.get("LX_SSH_PORT", "22")
+SSH_KEY = os.environ.get("LX_SSH_KEY", os.path.expanduser("~/.ssh/id_rsa"))
 REMOTE_DIR = os.environ.get("LX_REMOTE_DIR", "~/lixian-cloud")
 
 REMOTE_SCRIPT = """cd ~/lixian-cloud || exit 1
@@ -50,8 +50,7 @@ exit 0
 def ssh_command():
     return [
         "ssh", "-p", SSH_PORT, "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "StrictHostKeyChecking=yes",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=15",
         SSH_HOST, REMOTE_SCRIPT,
@@ -92,6 +91,8 @@ def main():
     ap.add_argument("--interval", type=float, default=20.0)
     ap.add_argument("--once", action="store_true")
     args = ap.parse_args()
+    if not SSH_HOST:
+        ap.error("set LX_SSH_HOST to the cluster login host")
 
     os.makedirs(NNUE_DIR, exist_ok=True)
     while True:

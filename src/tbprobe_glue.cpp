@@ -14,11 +14,13 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <mutex>
 
 namespace TB {
 namespace {
 
 bool g_ready = false;
+std::mutex rootProbeMutex;
 
 struct Pieces {
     uint64_t white = 0, black = 0;
@@ -87,6 +89,7 @@ bool probeRoot(const Position& pos, Move& move, int& wdl) {
     if (!eligible(pos, p, count)) return false;
     if (count > 7) return false;
 
+    std::lock_guard<std::mutex> lock(rootProbeMutex);
     unsigned result = 0;
     if (!TB_probe_root_simple(p.white, p.black, p.kings, p.queens, p.rooks, p.bishops,
                               p.knights, p.pawns, unsigned(pos.halfmove),

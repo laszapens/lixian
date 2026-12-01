@@ -21,9 +21,10 @@ tools/nnue/clouddata/
 tools/nnue/*.log
 tools/nnue/cloud.json
 
-# Training checkpoints other than the released net
+# Training checkpoints other than the released nets
 tools/nnue/weights/*.bin
 !tools/nnue/weights/nnue-final.bin
+!tools/nnue/weights/nnue-residual.bin
 
 # Python
 __pycache__/
@@ -35,11 +36,15 @@ __pycache__/
 *.swp
 .DS_Store
 
-# Web board and training dashboard. The engine ships with its own terminal
-# play mode; these are optional local front-ends and are not part of the
-# open-source engine distribution.
-ui/
+# Web board and training dashboard source are included; runtime games are not.
+ui/games/
 
 # Local runtime artefacts
 weights.bin
 *.pgn
+artifacts/
+build-*/
+lixian-*
+*.d
+*.pem
+*.key

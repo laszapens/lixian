@@ -212,7 +212,7 @@ void Search::scoreMoves(const Position& pos, MoveList& ml, Move ttMove, int ply,
             if (PIECE_VALUE[victim] >= PIECE_VALUE[attacker] || pos.seeGE(m, 0))
                 s += 1 << 27;
             else
-                s -= 1 << 22;
+                s = -(1 << 20) + PIECE_VALUE[victim] * 16 - PIECE_VALUE[attacker];
         } else if (isPromotion(m)) {
             s = (1 << 27) + PIECE_VALUE[promotionType(m)];
         } else if (m == killers[ply][0]) {
@@ -270,7 +270,7 @@ int Search::searchRoot(Position& pos, int depth, int alpha, int beta) {
     for (size_t i = 0; i < rootMoves.size(); ++i) {
         const Move m = rootMoves[i].move;
         Undo u;
-        if (NNUE::available()) {
+        if (nnueWeight > 0 && NNUE::available()) {
             acc[1] = acc[0];
             pos.makeMove(m, u);
             NNUE::pushMove(pos, m, u, acc[1]);
@@ -320,7 +320,15 @@ int Search::quiescence(Position& pos, int alpha, int beta, int ply) {
 
     const Color us = Color(pos.side);
     const bool inCheck = pos.inCheck(us);
-    if (!inCheck && pos.halfmove >= 100) return drawScore(us);
+    if (pos.isDraw()) {
+        if (!inCheck) return drawScore(us);
+        MoveList evasions;
+        generateAll(pos, evasions);
+        for (int i = 0; i < evasions.size; ++i)
+            if (pos.moveIsLegal(evasions.moves[i])) return drawScore(us);
+        return matedIn(ply);
+    }
+    const int alphaOrig = alpha;
     int bestScore;
     if (inCheck) {
         bestScore = -INF;
@@ -334,7 +342,6 @@ int Search::quiescence(Position& pos, int alpha, int beta, int ply) {
     Move ttMove = MOVE_NONE;
     int ttScore = 0, ttDepth = 0, ttBound = 0;
     const bool ttHit = tt.probe(pos.key, ply, ttMove, ttScore, ttDepth, ttBound);
-    const int alphaOrig = alpha;
     if (ttHit) {
         if (ttBound == TranspositionTable::EXACT ||
             (ttBound == TranspositionTable::LOWER && ttScore >= beta) ||
@@ -354,7 +361,7 @@ int Search::quiescence(Position& pos, int alpha, int beta, int ply) {
     for (int i = 0; i < ml.size; ++i) {
         ml.pickBest(i);
         const Move m = ml.moves[i];
-        if (!inCheck) {
+        if (!inCheck && !isPromotion(m)) {
             if (isCapture(m) && !pos.seeGE(m, 0)) continue;
             const int cap = capturedValue(pos, m);
             if (bestScore + cap + 180 < alpha) continue;
@@ -402,7 +409,14 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
 
     const Color us = Color(pos.side);
     const Color them = Color(us ^ 1);
-    if (ply > 0 && pos.isDraw()) return drawScore(us);
+    if (ply > 0 && pos.isDraw()) {
+        if (!pos.inCheck(us)) return drawScore(us);
+        MoveList evasions;
+        generateAll(pos, evasions);
+        for (int i = 0; i < evasions.size; ++i)
+            if (pos.moveIsLegal(evasions.moves[i])) return drawScore(us);
+        return matedIn(ply);
+    }
 
     alpha = std::max(alpha, matedIn(ply));
     beta = std::min(beta, mateIn(ply + 1));
@@ -417,16 +431,9 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
     if (ply > 0 && TB::ready()) {
         int wdl = 0;
         if (TB::probeWdl(pos, wdl)) {
-            // Map WDL onto a mate-like score so the search steers towards the
-            // conversion rather than just "not losing".
-            const int tbScore = (wdl > 0) ? (MATE_THRESHOLD + 200 + ply)
-                                          : (wdl < 0 ? -(MATE_THRESHOLD + 200 + ply)
-                                                     : drawScore(us));
-            if (wdl != 0) return tbScore;
-            // Drawn per the tablebase; only trust it when it does not cut a
-            // window short.
-            if (tbScore <= alpha) return tbScore;
-            if (tbScore >= beta) return tbScore;
+            // WDL proves an outcome, not a distance to mate. Cursed wins and
+            // blessed losses are draws under the fifty-move rule.
+            return wdl == 2 ? 28000 - ply : (wdl == -2 ? -28000 + ply : drawScore(us));
         }
     }
 
@@ -458,6 +465,7 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
         int r = 2 + depth / 4 + std::min(3, (eval - beta) / 200);
         r = std::min(r, depth - 1);
         Undo u;
+        if (nnueWeight > 0 && NNUE::available()) acc[ply + 1] = acc[ply];
         pos.makeNullMove(u);
         moveStack[ply] = MOVE_NONE;
         const int score = -negamax(pos, depth - 1 - r, -beta, -beta + 1, ply + 1, false);
@@ -484,11 +492,6 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
         const bool ttMoveHere = (m == ttMove);
         const bool killer = isKiller(m, ply);
 
-        if (!inCheck && searched > 0 && quiet && !ttMoveHere && !killer) {
-            if (depth <= 4 && eval + 90 + 100 * depth <= alpha) continue;
-            if (depth <= 3 && i > 3 + depth * depth) continue;
-
-        }
         if (!inCheck && searched > 0 && depth <= 4 && isCapture(m) && !isPromotion(m) &&
             !pos.seeGE(m, -70 * depth))
             continue;
@@ -506,8 +509,13 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
             continue;
         }
         ++legalMoves;
-        ++searched;
         const bool givesCheck = pos.inCheck(them);
+        if (!pvNode && !inCheck && !givesCheck && searched > 0 && quiet && !ttMoveHere && !killer) {
+            const bool futile = depth <= 4 && eval + 90 + 100 * depth <= alpha;
+            const bool late = depth <= 3 && searched > 3 + depth * depth;
+            if (futile || late) { pos.unmakeMove(m, u); continue; }
+        }
+        ++searched;
         int newDepth = depth - 1;
         int r = 0;
         if (depth >= 3 && searched > 3 && quiet && !inCheck && !givesCheck) {
@@ -524,7 +532,9 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
             score = -negamax(pos, newDepth, -beta, -alpha, ply + 1, true);
         } else {
             score = -negamax(pos, newDepth - r, -alpha - 1, -alpha, ply + 1, true);
-            if (score > alpha)
+            if (r > 0 && score > alpha)
+                score = -negamax(pos, newDepth, -alpha - 1, -alpha, ply + 1, true);
+            if (score > alpha && score < beta)
                 score = -negamax(pos, newDepth, -beta, -alpha, ply + 1, true);
         }
         pos.unmakeMove(m, u);
@@ -583,8 +593,7 @@ SearchResult Search::think(Position pos, const SearchLimits& lim) {
         if (TB::probeRoot(pos, tbMove, tbWdl)) {
             SearchResult tb;
             tb.bestMove = tbMove;
-            tb.score = tbWdl > 0 ? (MATE_THRESHOLD + 100)
-                                 : (tbWdl < 0 ? -(MATE_THRESHOLD + 100) : 0);
+            tb.score = tbWdl == 2 ? 28000 : (tbWdl == -2 ? -28000 : 0);
             tb.depth = 1;
             tb.nodes = 0;
             if (verbose) {

@@ -5,7 +5,7 @@
 //
 // It does three jobs:
 //   1. Smoke-tests the vendored library against the real tablebase directory
-//      (/home/laszapen/lixian/syzygy, overridable on the command line).
+//      (./syzygy by default, overridable on the command line).
 //   2. Proves the SIDE-TO-MOVE convention of the WDL probe empirically, rather
 //      than trusting the header comment.
 //   3. Exercises the crash-safety guard in tb_glue.cpp on a deliberately
@@ -26,7 +26,7 @@ extern "C" {
 
 namespace {
 
-const char* kDefaultTablebasePath = "/home/laszapen/lixian/syzygy";
+const char* kDefaultTablebasePath = "./syzygy";
 
 int g_failures = 0;
 int g_checks = 0;

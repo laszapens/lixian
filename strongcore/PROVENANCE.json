@@ -1,0 +1,14 @@
+{
+  "upstream": "official-stockfish/Stockfish",
+  "release": "sf_19",
+  "published_at": "2026-09-05T08:33:17Z",
+  "binary_archive_sha256": "9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f",
+  "network": "nn-1a298aa575a0.nnue",
+  "network_sha256": "1a298aa575a085434d29027978dc36867fe9c5bcea9376654b7a8eba1e52dfc2",
+  "local_binary_sha256": "0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19",
+  "attribution": "Stockfish developers; Lixian adds bounded candidate selection",
+  "source": "official-stockfish/Stockfish sf_19 release archive",
+  "upstream_license": "GPL-3.0",
+  "adapter_license": "GPL-3.0-or-later",
+  "original_lixian_engine_license": "MIT"
+}

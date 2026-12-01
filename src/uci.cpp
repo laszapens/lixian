@@ -34,6 +34,7 @@ std::string bookPath;
 int threadCount = 1;
 int hashMb = 128;
 int contemptValue = 0;
+int nnueWeightValue = 0;
 
 std::string defaultBookPath() {
     char buf[4096];
@@ -68,6 +69,7 @@ void configurePool(int threads, int totalHash, int contempt) {
         auto s = std::make_unique<Search>();
         s->setHash(perHash);
         s->setContempt(contemptValue);
+        s->setNnueWeight(nnueWeightValue);
         s->setSharedStop(&g_stopAll);
         pool.push_back(std::move(s));
     }
@@ -90,7 +92,7 @@ uint64_t perft(Position& p, int depth) {
 }
 
 void printUci() {
-    std::cout << "id name Lixian 1.1 (离弦)" << (NNUE::available() ? " +NNUE" : "") << "\n";
+    std::cout << "id name Lixian 1.2-research (离弦)\n";
     std::cout << "id author Lixian project\n";
     std::cout << "option name Hash type spin default 512 min 16 max 4096\n";
     std::cout << "option name Threads type spin default 4 min 1 max 64\n";
@@ -98,6 +100,7 @@ void printUci() {
     std::cout << "option name Contempt type spin default 0 min -100 max 100\n";
     std::cout << "option name Book type check default true\n";
     std::cout << "option name BookFile type string default " << bookPath << "\n";
+    std::cout << "option name NNUEWeight type spin default 0 min 0 max 100\n";
     std::cout << "uciok" << std::endl;
 }
 
@@ -185,7 +188,6 @@ void handleGo(std::istringstream& is) {
 
     const Position snapshot = pos;
     searchThread = std::thread([snapshot, limits]() mutable {
-        g_stopAll.store(false, std::memory_order_relaxed);
         const size_t n = pool.size();
         std::vector<SearchResult> results(n);
         if (n <= 1) {
@@ -214,8 +216,8 @@ void handleGo(std::istringstream& is) {
         int bestDepth = -1;
         for (const auto& r : results) {
             if (r.bestMove == MOVE_NONE) continue;
-            if (r.score > bestScore ||
-                (r.score == bestScore && r.depth > bestDepth)) {
+            if (r.depth > bestDepth ||
+                (r.depth == bestDepth && r.score > bestScore)) {
                 best = r;
                 bestScore = r.score;
                 bestDepth = r.depth;
@@ -249,15 +251,20 @@ void handleSetOption(std::istringstream& is) {
         }
     };
 
+    stopAndJoin();
     if (name == "Hash") {
-        configurePool(threadCount, std::max(16, toInt(value, 128)), contemptValue);
+        configurePool(threadCount, clampInt(toInt(value, 128), 16, 4096), contemptValue);
     } else if (name == "Threads") {
         configurePool(std::max(1, std::min(64, toInt(value, 1))), hashMb, contemptValue);
+    } else if (name == "NNUEWeight") {
+        nnueWeightValue = clampInt(toInt(value, 0), 0, 100);
+        for (auto& s : pool) { s->setNnueWeight(nnueWeightValue); s->newGame(); }
     } else if (name == "Aggression") {
         Eval::aggression = clampInt(toInt(value, 140), 50, 250);
+        for (auto& s : pool) s->newGame();
     } else if (name == "Contempt") {
         contemptValue = clampInt(toInt(value, 0), -100, 100);
-        for (auto& s : pool) s->setContempt(contemptValue);
+        for (auto& s : pool) { s->setContempt(contemptValue); s->newGame(); }
     } else if (name == "Book") {
         book.enabled = (value == "true" || value == "1");
     } else if (name == "BookFile") {
@@ -331,6 +338,7 @@ int runPlay(int argc, char** argv) {
 
     Search engine;
     engine.setHash(256);
+    engine.setNnueWeight(nnueWeightValue);
     engine.setVerbose(false);
     engine.setThreadId(0);
 
@@ -360,7 +368,13 @@ int runPlay(int argc, char** argv) {
             }
             if (line == "d") continue;
             if (line == "eval") {
-                std::cout << "Static eval: " << scoreText(Eval::evaluate(pos)) << "\n";
+                int score = Eval::evaluate(pos);
+                if (nnueWeightValue > 0 && NNUE::available()) {
+                    NNUE::Accumulator acc;
+                    NNUE::refresh(pos, acc);
+                    score = NNUE::evaluateBlended(pos, acc, nnueWeightValue);
+                }
+                std::cout << "Static eval: " << scoreText(score) << "\n";
                 continue;
             }
             if (line == "moves") {
@@ -488,6 +502,8 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (const char* env = std::getenv("LIXIAN_NNUE_WEIGHT"))
+        nnueWeightValue = clampInt(std::atoi(env), 0, 100);
     if (argc >= 2 && std::string(argv[1]) == "play") return runPlay(argc, argv);
     if (argc >= 2 && std::string(argv[1]) == "help") {
         std::cout << "Usage:\n  lixian            UCI mode (stdin/stdout)\n"
@@ -496,17 +512,6 @@ int main(int argc, char** argv) {
     }
 
     configurePool(4, 512, 0);
-
-    // How much of the evaluation comes from the net rather than the hand-written
-    // terms. 100 = pure NNUE; lower values keep more explicit tactics.
-    {
-        const char* env = std::getenv("LIXIAN_NNUE_WEIGHT");
-        if (env) {
-            const int pct = std::atoi(env);
-            if (pct >= 0 && pct <= 100)
-                for (auto& s : pool) s->setNnueWeight(pct);
-        }
-    }
 
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -517,6 +522,9 @@ int main(int argc, char** argv) {
         if (cmd == "uci") {
             printUci();
         } else if (cmd == "isready") {
+            std::cout << "info string config threads " << threadCount << " hash " << hashMb
+                      << " aggression " << Eval::aggression << " nnue_loaded " << NNUE::available()
+                      << " nnue_weight " << nnueWeightValue << " syzygy " << TB::ready() << std::endl;
             std::cout << "readyok" << std::endl;
         } else if (cmd == "ucinewgame") {
             stopAndJoin();
@@ -536,14 +544,15 @@ int main(int argc, char** argv) {
         } else if (cmd == "d") {
             pos.print(std::cout);
         } else if (cmd == "eval") {
-            if (NNUE::available()) {
+            stopAndJoin();
+            int score = Eval::evaluate(pos);
+            if (NNUE::available() && nnueWeightValue > 0) {
                 NNUE::Accumulator acc;
                 NNUE::refresh(pos, acc);
-                std::cout << "info string eval " << NNUE::evaluate(pos, acc)
-                          << " (nnue)" << std::endl;
-            } else {
-                std::cout << "info string eval " << Eval::evaluate(pos) << std::endl;
+                score = NNUE::evaluateBlended(pos, acc, nnueWeightValue);
             }
+            std::cout << "info string eval " << score << " nnue_loaded " << NNUE::available()
+                      << " nnue_weight " << nnueWeightValue << std::endl;
         } else if (cmd == "perft") {
             int depth = 1;
             is >> depth;

@@ -23,17 +23,27 @@ and covered by the project licence.
 ## chess.js
 
 `ui/public/vendor/chess.js` is chess.js by Jeff Hlywa, BSD-2-Clause. It is used
-only by the optional local web board, which is not part of the engine
-distribution. See the licence header inside the file.
+by the optional local web board included in this repository. See the licence
+header inside the file.
 
 ## Stockfish
 
-Stockfish is **not** included in this repository and is not a dependency.
+The self-developed C++ Lixian engine does not depend on Stockfish at runtime.
+Development scripts invoke an external Stockfish for labels and comparisons.
 
-The development scripts under `tools/` invoke a Stockfish binary that you supply
-yourself, purely as an external sparring partner and as a labelling oracle when
-generating NNUE training data. Stockfish is never linked into the engine, never
-called at runtime, and never redistributed here.
+The optional `strongcore/` mode is different: it explicitly runs Stockfish as
+its playing core. The local research artifacts contain the official Stockfish 19
+archive, source and matching neural network. Stockfish is GPLv3; its original
+license and provenance are preserved. The adapter is GPL-3.0-or-later, separately
+from the MIT C++ engine. See `strongcore/README.md`, `strongcore/COPYING`, and
+`strongcore/PROVENANCE.json`. These local artifacts are ignored by Git and have
+not been published automatically.
+
+## python-chess
+
+Research tests and the optional strong-core adapter use the separately installed
+python-chess package, GPL-3.0-or-later. It is not required by the original C++
+engine. Preserve its license and corresponding source when packaging it.
 
 ## Syzygy tablebases
 

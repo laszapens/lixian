@@ -7,8 +7,10 @@ An aggressively styled chess engine written from scratch in C++20. The name mean
 - **Language / protocol**: C++20, UCI, single static binary
 - **Runs on**: any x86-64 CPU with AVX2/BMI2, multi-threaded, no GPU
 - **Bundled dependency**: Fathom (Syzygy tablebase probing, MIT)
-- **Strength**: ~2700–2750 Elo, measured against Stockfish's `UCI_Elo` handicaps
+- **Strength**: absolute Elo is unverified. The previous 2700–2750 estimate has been withdrawn; see section 3.
 - **No external engine at runtime**: search, evaluation and training are all original. Stockfish is used only as an offline sparring partner and labelling oracle.
+
+> This research worktree also offers [Lixian Strong](strongcore/README.md), an explicitly attributed Stockfish 19 external core with bounded attacking move selection. It is separate from the MIT self-developed engine described below. The adapter is GPL-3.0-or-later; its strength must not be attributed to Lixian's own training.
 
 ---
 
@@ -16,13 +18,18 @@ An aggressively styled chess engine written from scratch in C++20. The name mean
 
 Most engines optimise for safety: draw when equal, simplify when ahead. Lixian does the opposite.
 
-Its evaluation carries an explicit **aggression weight** (`Aggression`, default 140) that does two things at once: it multiplies the value of attacking the enemy king, and it discounts the safety of its own. When it is down material but the enemy king is under fire, the eval adds an **initiative compensation** term so the search keeps calculating the sacrifice instead of writing it off immediately.
+Its evaluation carries an explicit **aggression weight** (`Aggression`, default 140) that applies the same king-danger model to both colors. This avoids confusing a hard-coded White bias with an attacking style. When it is down material but the enemy king is under fire, the eval adds an **initiative compensation** term so the search keeps calculating the sacrifice instead of writing it off immediately.
 
 Combined with an opening book of 50 gambit and sharp lines (King's Gambit, Evans, Danish, Smith-Morra, Yugoslav Dragon, Najdorf, Marshall, Benko, Budapest, Albin), it routinely sets the board alight inside ten moves.
 
 **It sacrifices when it has calculated the line, not at random.** That difference is what makes it playable.
 
 ---
+
+
+### Neural research build
+
+See [neural research notes](tools/nnue/README.md) for the compact residual architecture, integer inference, formats and training. The released residual checkpoint is included at `tools/nnue/weights/nnue-residual.bin`; run `./run-neural.sh` for UCI or `./run-neural.sh play white 1000` for a terminal game. In residual mode `NNUEWeight=100` adds the complete correction while retaining hand-written material/style terms.
 
 ## 2. Quick start
 
@@ -42,6 +49,18 @@ make -j$(nproc)
 
 In the terminal game: `moves` lists legal moves, `eval` prints the static evaluation, `hint` asks for a suggestion, `undo` takes back one move, `d` prints the board, `quit` exits.
 
+### Web board
+
+Node.js 18 or newer is required; there are no npm dependencies:
+
+```bash
+./ui/start.sh          # self-developed engine
+./ui/start-neural.sh   # residual neural build using the released checkpoint
+./ui/start-strong.sh   # Stockfish 19 adapter (install Stockfish separately)
+```
+
+The server binds to `127.0.0.1:18987` by default. Start the training monitor with `./ui/start-monitor.sh`; it listens at `http://127.0.0.1:18988` by default.
+
 ### UCI options
 
 | Option | Default | Meaning |
@@ -52,29 +71,20 @@ In the terminal game: `moves` lists legal moves, `eval` prints the static evalua
 | `Contempt` | 0 | Draw score. Raising it refuses draws more often, and measurably loses Elo |
 | `Book` | true | Use the built-in gambit book |
 | `BookFile` | `data/gambits.txt` | Path to the book |
+| `NNUEWeight` | 0 | Network blend percentage, or correction percentage in residual builds |
 
-**Strongest setting**: `Threads 4`, `Hash 512`, `Aggression 140`, at least 2000 ms per move.
+**Research baseline**: `Threads 1`, `Hash 64`, `Aggression 140`, `Contempt 0`, `Book false`. Gains from more threads or longer time controls require separate measurements.
 **Wildest setting**: `Aggression 200`, accepting some strength loss for spectacle.
 
 ---
 
 ## 3. Measured strength
 
-Conditions: fixed time per move; opponent is Stockfish 17.1 with `UCI_LimitStrength` enabled; Lixian single-threaded; rotated openings. Sampling error on these small samples is roughly ±60–80 Elo.
+The previous 2700–2750 estimate and ±60–80 Elo uncertainty claim are withdrawn. The audit found inconsistent thread/hash settings, missing move history, unfinished games and errors being counted as draws, and NNUE weights resetting when the thread pool was rebuilt.
 
-| Opponent | Score | Rate | Conditions |
-|---|---:|---:|---|
-| Stockfish `UCI_Elo` 2000 | 18.5 / 20 | 92.5% | 300 ms/move |
-| Stockfish `UCI_Elo` 2400 | 15.5 / 20 | 77.5% | 300 ms/move |
-| Stockfish `UCI_Elo` 2400 (re-run) | 5.5 / 10 | 55.0% | 200 ms/move, 8 openings |
-| Stockfish `UCI_Elo` 2600 | 17 / 30 | 56.7% | 200 ms/move, 30 openings |
-| Stockfish `UCI_Elo` 2600 (re-run) | 7.5 / 10 | 75.0% | 200 ms/move, 8 openings |
-| Stockfish `UCI_Elo` 2800 | 11.5 / 30 | 38.3% | 200 ms/move, 30 openings |
-| Stockfish `UCI_Elo` 2800 (re-run) | 3 / 8 | 37.5% | 200 ms/move |
+`tools/research_match.py` now pairs openings with colors reversed, uses identical resources, preserves history, checks legal moves, records complete PGNs and binary hashes, and reports unfinished games/errors separately. Uncertainty is computed over opening pairs. These are relative version tests, not FIDE, CCRL, or website-bot ratings.
 
-Fitting the three anchor points (2400 / 2600 / 2800) gives roughly **2700–2750**.
-
-> **A note on the units.** `UCI_Elo` is Stockfish's own handicap scale. It is not CCRL Elo and not human FIDE Elo. The table above exists so the numbers can be reproduced, not to claim a rating.
+Initial November 13, 2026 results: the search candidate scored 27 wins, 24 draws and 13 losses against the original (64 games, 60.94%), and 27 wins, 23 draws and 14 losses against the basic repair (64 games, 60.16%). This is preliminary improvement evidence, not proof of world-class strength. See `RESEARCH_2026-11-13.md` for receipts and limitations.
 
 ### Correctness
 
@@ -89,9 +99,9 @@ Fitting the three anchor points (2400 / 2600 / 2800) gives roughly **2700–2750
 | 100 ms | 13 | Blitz, clearly weaker |
 | 300 ms | 14 | Around the default |
 | 1000 ms | 17 | Noticeably stronger |
-| 3000 ms | 19 | Near this architecture's ceiling |
+| 3000 ms | 19 | Historical observation |
 
-Going from 300 ms to 3000 ms buys five extra plies, worth roughly 100–150 Elo. **Give it two seconds a move to see it play properly.**
+These are historical depth observations. Selective search depth cannot be converted directly to Elo and does not establish an architectural ceiling.
 
 ---
 
@@ -136,7 +146,7 @@ PVS + iterative deepening + aspiration windows
 └─ ordering: TT move → good/bad captures (SEE) → killers → counter-move → history
 ```
 
-Time management handles `movetime`, `wtime`/`btime` with increment, and `movestogo`. Threads run independent search trees with private transposition tables, share a stop flag, and the highest-scoring result wins.
+Time management handles `movetime`, `wtime`/`btime` with increment, and `movestogo`. Threads run independent search trees with private transposition tables, share a stop flag, and the deepest completed result is preferred, with score as the tie-break.
 
 ### Evaluation
 
@@ -162,37 +172,15 @@ LIXIAN_NNUE_WEIGHT=30  ./lixian   # 30% neural, 70% hand-written
 
 ---
 
-## 6. The NNUE experiment: an honest negative result
+## 6. NNUE research: correctness before strength claims
 
-This section exists because it is more useful than a claim that the engine "has a neural network".
+The previous claim that neural evaluation was demonstrably better and only limited by speed is withdrawn. Black-to-move gradients used the wrong absolute perspective; null-move children did not inherit accumulators; changing Hash or Threads reset the neural weight. Earlier results do not establish the limits of NNUE.
 
-### What was built
+The research branch adds finite-difference gradient tests for both colors, trainer/inference cross-checks, deduplicated board/mirror-group validation, shuffled epochs, best-validation checkpoints and a compact `768 → 64×2 → 16` network. Material-adjudicated game outcomes are no longer used as true game-result targets.
 
-| Component | Location | Notes |
-|---|---|---|
-| Self-play data generator | `tools/nnue/datagen.cpp` | Pure C++, no Python; ~940 positions/s on 64 cores |
-| Trainer | `tools/nnue/trainer.cpp` | Pure C++ + OpenMP, sparse gradients; 7.56M positions, 20 epochs in ~40 min |
-| Inference | `src/nnue.cpp` | float32 + AVX2, 827 ns per evaluation |
-| Training data | not committed | 11.61M positions, regenerable with the generator |
+A residual experiment learns corrections to the hand-written evaluation on quiet positions. It excludes checks and non-losing captures/promotions, retains explicit material and attacking terms at runtime, and caps the correction at ±400 centipawns. Standard networks use `LXNN2`; residual networks use `LXRN2`. Incompatible dimensions or modes are rejected.
 
-### Results
-
-| Configuration | vs SF2000 | vs SF2200 | Eval cost |
-|---|---:|---:|---:|
-| Hand-written (default) | **100%** | **100%** | 182 ns |
-| Pure NNUE (L1=512) | 12.5% | — | 2050 ns |
-| Pure NNUE (L1=256, optimised) | 58.3% | 25% | 827 ns |
-| NNUE vs hand-written, head to head | — | 56.2% | — |
-
-### Conclusion
-
-The network's **evaluation quality really is better** — head to head under identical conditions it beats the hand-written evaluator 56.2%, and its symmetry, piece values and endgame direction all check out.
-
-But its **inference cost is 4.5× higher**. Under a fixed 200 ms per move, that is three to six plies of search thrown away. At this strength level the marginal value of depth exceeds the value of evaluation precision.
-
-Stockfish wins with NNUE because it pushes evaluation below 100 ns using int8 quantisation and hand-written AVX2 kernels. That is an entire fixed-point inference pipeline — a different order of engineering effort.
-
-**So the code stays and the feature is off.** It is a path that has been explored and measured, not an unfinished one.
+`NNUEWeight` is an explicit UCI option and survives Hash/Threads changes. It remains zero by default until independently validated. The old data has no game identifiers: board-group separation prevents exact/mirrored-position leakage but cannot isolate every adjacent position from the same game. Independent match validation remains mandatory.
 
 ---
 
@@ -216,8 +204,8 @@ make trainer
 
 ## 8. Known limitations
 
-- **NNUE is off by default** — see section 6. The bottleneck is inference speed, not evaluation quality.
-- `Threads` runs independent searches, not a strict shared-table Lazy SMP; four threads are worth roughly +30–40 Elo.
+- **NNUE is off by default**. Both quality and speed require game validation; see section 6.
+- `Threads` runs independent searches, not a strict shared-table Lazy SMP; its scaling benefit is not reliably quantified.
 - The opening book covers 50 lines only. Once the opponent leaves it, the engine is on its own.
 - Without Syzygy tables, very simple endgames (3–5 pieces) can still be finished imprecisely.
 - No GPU. Neither ROCm nor CUDA is used: search is a pure CPU workload and a GPU of this class does not help at this scale.
@@ -241,8 +229,10 @@ src/                    engine sources
   uci.cpp               UCI protocol and terminal game
   third_party/fathom/   Fathom (MIT), tablebase probing
 data/gambits.txt        50 gambit opening lines
+strongcore/             Stockfish 19 adapter (GPL-3.0-or-later)
+ui/                     local web board and training monitor
 tests/perft.cpp         Perft verification
-tools/nnue/             C++ data generator and trainer
+tools/nnue/             C++ data generator, trainer and released weights
 tools/*.py              development helper scripts
 ```
 
@@ -258,10 +248,10 @@ MIT. See [LICENSE](LICENSE).
 
 The vendored Fathom library is MIT (Ronald de Man, basil00, Jon Dart). Full attribution and licence texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Stockfish is **not** included. It is invoked externally by the development scripts as a sparring partner and labelling oracle. It is never linked into the engine, never a runtime dependency, and never redistributed with it.
+The self-developed C++ engine has no Stockfish runtime dependency. The optional `strongcore/` mode explicitly runs an external Stockfish core and has separate GPL licensing and provenance; see its documentation.
 
 ---
 
 ## 11. One line
 
-Lixian is a **style-first engine that can actually play**: it lights fires on the kingside, sacrifices for the attack, and drags opponents into calculation with gambit openings. It overpowers club players and most mid-tier AIs, trades blows with 2600, and does not pretend it can beat full-strength Stockfish.
+Lixian is a **style-first engine that can actually play**: it lights fires on the kingside, sacrifices for the attack, and drags opponents into calculation with gambit openings. It reports reproducible relative version results rather than an uncalibrated Elo claim.

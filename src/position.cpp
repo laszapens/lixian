@@ -526,9 +526,8 @@ bool Position::isDraw() const {
 
 bool Position::isInsufficientMaterial() const {
     if (byType[PAWN] | byType[ROOK] | byType[QUEEN]) return false;
-    const int wMinor = popcount(byColor[WHITE] & (byType[KNIGHT] | byType[BISHOP]));
-    const int bMinor = popcount(byColor[BLACK] & (byType[KNIGHT] | byType[BISHOP]));
-    if (wMinor <= 1 && bMinor <= 1) return true;
+    const int minors = popcount(byType[KNIGHT] | byType[BISHOP]);
+    if (minors <= 1) return true;
     if (byType[KNIGHT] == 0) {
         const Bitboard bishops = byType[BISHOP];
         if (!(bishops & BB::DARK_SQUARES)) return true;

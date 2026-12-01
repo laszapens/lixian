@@ -482,13 +482,11 @@ int Eval::evaluate(const Position& pos) {
         }
     }
 
-    // King danger: scaled asymmetrically by the aggression setting.
+    // The aggression setting must not favor a fixed piece color.
     const int aggr = clampInt(Eval::aggression, 50, 250);
-    const int defScale = clampInt(100 - (aggr - 100) / 2, 40, 130);
     const int dangerWhite = kingDanger(attackUnits[BLACK], attackCount[BLACK]);
     const int dangerBlack = kingDanger(attackUnits[WHITE], attackCount[WHITE]);
-    mg -= dangerWhite * defScale / 100;
-    mg += dangerBlack * aggr / 100;
+    mg += (dangerBlack - dangerWhite) * aggr / 100;
 
     // Initiative compensation: being down material while the enemy king is
     // under heavy fire is worth something. This is what makes sacrifices look

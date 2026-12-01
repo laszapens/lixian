@@ -1,20 +1,12 @@
 // Lixian (离弦) - NNUE trainer.
 //
-// Architecture (mirrors src/nnue.h):
-//     accumulators  a1[p][i] = b1[p][i] + sum_{f in features(p)} w1[f][i]
-//     activation    a1c = relu(a1)
-//     hidden        h[j] = relu( b2[j] + sum_i w2[i][j] * a1c[i] )
-//     output        out  = b3 + sum_j w3[j] * h[j]        (separate mg/eg heads)
-//     score         cp   = (mg * phase + eg * (24-phase)) / 24
+// The feature transformer is indexed by absolute color; its two outputs are
+// concatenated in side-to-move order. Backpropagation uses the inverse mapping.
+// Labels are either search centipawns or precomputed residual centipawns. The
+// residual format has a distinct magic so it cannot be loaded as a full eval.
+// Training shuffles a bounded, deduplicated sample and selects checkpoints on
+// held-out board/mirror groups. Legacy records do not contain game identifiers.
 //
-// The target is q = cp / scale, regressed with plain MSE, where cp is the
-// Stockfish search score blended with the game result.
-//
-// Pure C++ + OpenMP: the cluster has no Python 3 and no internet.
-//
-// Usage:
-//   ./trainer --data DIR [--epochs 20] [--batch 256] [--lr 0.002]
-//             [--out weights/nnue.bin] [--threads N]
 #include <omp.h>
 
 #include <algorithm>
@@ -26,12 +18,22 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <unordered_set>
+#include <limits>
+#include <stdexcept>
 
 namespace {
 
 constexpr int INPUT_DIM = 768;
-constexpr int L1 = 256;
-constexpr int L2 = 32;
+#ifndef LIXIAN_L1
+#define LIXIAN_L1 256
+#endif
+#ifndef LIXIAN_L2
+#define LIXIAN_L2 32
+#endif
+constexpr int L1 = LIXIAN_L1;
+constexpr int L2 = LIXIAN_L2;
+static_assert(L1 % 16 == 0 && L2 % 16 == 0, "SIMD dimensions must be multiples of 16");
 constexpr int RECORD_SIZE = 120;
 constexpr int MAX_ACTIVE = 32;
 
@@ -67,12 +69,10 @@ inline int featureIndex(int persp, int piece, int sq) {
 }
 
 void decode(const Record& r, Sample& s) {
-    // The engine concatenates [side-to-move perspective, opponent perspective].
-    // Feature index 0 (persp 0) therefore has to mean "the side to move", not
-    // "white"; mixing the two teaches the net two contradictory functions.
     // Absolute perspectives: 0 = WHITE, 1 = BLACK, exactly like the engine's
     // accumulators. The side-to-move ordering only matters when concatenating
     // for the forward pass.
+    std::memset(s.feat, 0, sizeof(s.feat));
     s.count[0] = s.count[1] = 0;
     for (int piece = 0; piece < 12; ++piece) {
         uint64_t b = r.piece[piece];
@@ -91,8 +91,7 @@ void decode(const Record& r, Sample& s) {
     // more variance than the actual evaluation, which taught the net "who won"
     // instead of "what is good here" -- it happily hung pieces for material.
     const float qSearch = float(r.cp) / g_scale;
-    const float qResult = float(r.result);
-    s.target = 0.98f * qSearch + 0.02f * qResult;
+    s.target = qSearch;  // Stored results were material adjudications, not game outcomes.
 
     // Phase must match Eval/engine: 4*Q + 2*R + 1*B + 1*N, clamped to 0..24.
     const int q = __builtin_popcountll(r.piece[4] | r.piece[10]);
@@ -114,9 +113,6 @@ struct Net {
         // 1/sqrt(768) keeps the accumulator's variance near 1 after summing the
         // 32 active features, so the ReLU does not kill the signal.
         std::normal_distribution<float> n1(0.0f, 1.0f / std::sqrt(float(INPUT_DIM)));
-        // Fan-in of 2*L1 units: this std keeps the hidden pre-activation in the
-        // same 0..255 range the engine clamps to.
-        // Same 1/sqrt(fan-in) rule for the 512-wide hidden layer.
         std::normal_distribution<float> n2(0.0f, 1.0f / std::sqrt(float(2 * L1)));
         std::normal_distribution<float> n3(0.0f, 1.0f / std::sqrt(float(L2)));
         w1.assign(size_t(INPUT_DIM) * 2 * L1, 0.0f);
@@ -241,10 +237,11 @@ float trainOne(const Net& net, const Sample& s, Grads& g) {
         if (a1[i] <= 0.0f) continue;  // ReLU
         const int p = i / L1;
         const int unit = i % L1;
-        g.db1[size_t(p) * L1 + unit] += dA;
-        for (int k = 0; k < s.count[p]; ++k) {
-            const int f = s.feat[p][k];
-            g.row1(f)[p * L1 + unit] += dA;
+        const int abs = p == 0 ? s.turn : (s.turn ^ 1);
+        g.db1[size_t(abs) * L1 + unit] += dA;
+        for (int k = 0; k < s.count[abs]; ++k) {
+            const int f = s.feat[abs][k];
+            g.row1(f)[abs * L1 + unit] += dA;
         }
     }
     return diff * diff;
@@ -252,7 +249,12 @@ float trainOne(const Net& net, const Sample& s, Grads& g) {
 
 void writeNet(const Net& net, const std::string& path, float scale) {
     std::ofstream f(path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open checkpoint: " + path);
+#if defined(LIXIAN_RESIDUAL)
+    const char magic[8] = {'L', 'X', 'R', 'N', '2', '\0', '\0', '\0'};
+#else
     const char magic[8] = {'L', 'X', 'N', 'N', '2', '\0', '\0', '\0'};
+#endif
     f.write(magic, 8);
     const int32_t dims[3] = {INPUT_DIM, L1, L2};
     f.write(reinterpret_cast<const char*>(dims), sizeof(dims));
@@ -271,6 +273,8 @@ void writeNet(const Net& net, const std::string& path, float scale) {
     writeArr(net.w3);
     const float tail[2] = {net.b3, scale};
     f.write(reinterpret_cast<const char*>(tail), sizeof(tail));
+    f.flush();
+    if (!f) throw std::runtime_error("checkpoint write failed: " + path);
 }
 
 std::vector<std::string> listShards(const std::string& dir) {
@@ -307,101 +311,149 @@ struct Adam {
 
 }  // namespace
 
+uint64_t recordKey(const Record& r) {
+    uint64_t h = 1469598103934665603ULL;
+    for (uint64_t b : r.piece) {
+        for (int i = 0; i < 8; ++i) { h ^= b & 255; h *= 1099511628211ULL; b >>= 8; }
+    }
+    h ^= uint64_t(r.turn);
+    h *= 1099511628211ULL;
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdULL; h ^= h >> 33;
+    uint64_t mirrored = 1469598103934665603ULL;
+    for (int piece = 0; piece < 12; ++piece) {
+        uint64_t b = __builtin_bswap64(r.piece[(piece + 6) % 12]);
+        for (int i = 0; i < 8; ++i) { mirrored ^= b & 255; mirrored *= 1099511628211ULL; b >>= 8; }
+    }
+    mirrored ^= uint64_t(r.turn ^ 1); mirrored *= 1099511628211ULL;
+    mirrored ^= mirrored >> 33; mirrored *= 0xff51afd7ed558ccdULL; mirrored ^= mirrored >> 33;
+    return std::min(h, mirrored);
+}
+
+bool validRecord(const Record& r) {
+    if ((r.turn != 0 && r.turn != 1) || std::abs(int(r.cp)) > 2500) return false;
+    if (__builtin_popcountll(r.piece[5]) != 1 || __builtin_popcountll(r.piece[11]) != 1) return false;
+    uint64_t occupied = 0, colors[2] = {};
+    for (int i = 0; i < 12; ++i) {
+        if (occupied & r.piece[i]) return false;
+        occupied |= r.piece[i]; colors[i / 6] |= r.piece[i];
+    }
+    return __builtin_popcountll(occupied) <= 32 && colors[0] == r.occ[0] && colors[1] == r.occ[1];
+}
+
+float predict(const Net& net, const Sample& s) {
+    float a[2 * L1]; buildAcc(net, s, a);
+    for (float& v : a) v = relu(v);
+    float h[L2]; std::copy(net.b2.begin(), net.b2.end(), h);
+    for (int i = 0; i < 2 * L1; ++i)
+        for (int j = 0; j < L2; ++j) h[j] += net.w2[size_t(i) * L2 + j] * a[i];
+    float out = net.b3;
+    for (int j = 0; j < L2; ++j) out += net.w3[j] * relu(h[j]);
+    return out;
+}
+
 int main(int argc, char** argv) {
-    std::string dataDir = "data";
-    std::string outPath = "weights/nnue.bin";
-    int epochs = 20;
-    int batch = 256;
-    float lr = 0.002f;
-    int threads = omp_get_max_threads();
-    long maxSamples = 0;
-
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        auto next = [&]() { return std::string(argv[++i]); };
-        if (a == "--data") dataDir = next();
-        else if (a == "--out") outPath = next();
-        else if (a == "--epochs") epochs = std::stoi(next());
-        else if (a == "--batch") batch = std::stoi(next());
-        else if (a == "--lr") lr = std::stof(next());
-        else if (a == "--threads") threads = std::stoi(next());
-        else if (a == "--max-samples") maxSamples = std::stol(next());
-        else if (a == "--scale") g_scale = std::stof(next());
-    }
-    omp_set_num_threads(threads);
-
-    const auto shards = listShards(dataDir);
-    if (shards.empty()) {
-        std::fprintf(stderr, "no shards found in %s\n", dataDir.c_str());
-        return 1;
-    }
-    size_t total = 0;
-    std::vector<std::string> files;
-    for (const auto& s : shards) {
-        std::ifstream f(s, std::ios::binary | std::ios::ate);
-        const size_t bytes = size_t(f.tellg());
-        const size_t n = bytes / RECORD_SIZE;
-        if (n == 0) continue;
-        files.push_back(s);
-        total += n;
-    }
-    if (maxSamples > 0 && size_t(maxSamples) < total) total = size_t(maxSamples);
-    std::printf("shards=%zu samples=%zu batch=%d threads=%d lr=%.4f\n", files.size(), total,
-                batch, threads, lr);
-    std::fflush(stdout);
-
-    std::mt19937 rng(1234);
-    Net net;
-    net.init(rng);
-
-    Adam aW1, aB1, aW2, aB2, aW3, aB3;
-    aW1.ensure(net.w1.size());
-    aB1.ensure(net.b1.size());
-    aW2.ensure(net.w2.size());
-    aB2.ensure(net.b2.size());
-    aW3.ensure(L2);
-    aB3.ensure(1);
-
-    long step = 0;
-    std::vector<Record> buf;
-    buf.reserve(size_t(batch));
-    std::vector<Sample> samples(static_cast<size_t>(batch));
-
-    for (int epoch = 1; epoch <= epochs; ++epoch) {
-        double epochLoss = 0;
-        long seen = 0;
-        bool stop = false;
-
-        for (const auto& path : files) {
-            std::ifstream f(path, std::ios::binary);
-            if (!f) continue;
-            Record r;
-            while (!stop && f.read(reinterpret_cast<char*>(&r), RECORD_SIZE)) {
-                buf.push_back(r);
-                if (int(buf.size()) < batch) continue;
-
-                const int n = int(buf.size());
-                for (int i = 0; i < n; ++i) decode(buf[i], samples[size_t(i)]);
-
-                // Each thread accumulates into a private buffer; the merge
-                // happens once per batch instead of once per sample.
-                const int nthreads = std::max(1, threads);
-                std::vector<Grads> locals(static_cast<size_t>(nthreads));
+    try {
+        std::string dataDir = "data", outPath = "weights/nnue.bin";
+        int epochs = 8, batch = 512, threads = 8, patience = 3;
+        float lr = 0.001f;
+        size_t maxSamples = 500000, valLimit = 50000;
+        unsigned seed = 20261113;
+        for (int i = 1; i < argc; ++i) {
+            const std::string a = argv[i];
+            if (i + 1 >= argc) throw std::runtime_error("missing option value: " + a);
+            const std::string v = argv[++i];
+            if (a == "--data") dataDir = v;
+            else if (a == "--out") outPath = v;
+            else if (a == "--epochs") epochs = std::stoi(v);
+            else if (a == "--batch") batch = std::stoi(v);
+            else if (a == "--lr") lr = std::stof(v);
+            else if (a == "--threads") threads = std::stoi(v);
+            else if (a == "--max-samples") maxSamples = std::stoull(v);
+            else if (a == "--validation-samples") valLimit = std::stoull(v);
+            else if (a == "--seed") seed = unsigned(std::stoul(v));
+            else if (a == "--patience") patience = std::stoi(v);
+            else if (a == "--scale") g_scale = std::stof(v);
+            else throw std::runtime_error("unknown option: " + a);
+        }
+        if (epochs < 1 || batch < 1 || threads < 1 || maxSamples < 1 || valLimit < 1 ||
+            lr <= 0 || g_scale <= 0 || !std::isfinite(lr) || !std::isfinite(g_scale))
+            throw std::runtime_error("invalid training parameters");
+        omp_set_num_threads(threads);
+        std::mt19937 rng(seed);
+        const auto files = listShards(dataDir);
+        if (files.empty()) throw std::runtime_error("no shards found");
+        std::vector<Record> train, validation;
+        train.reserve(maxSamples); validation.reserve(valLimit);
+        std::unordered_set<uint64_t> unique;
+        size_t raw = 0, invalid = 0, duplicate = 0, trainSeen = 0, valSeen = 0;
+        auto sampleInto = [&](std::vector<Record>& dst, size_t capacity, size_t& seen, const Record& r) {
+            ++seen;
+            if (dst.size() < capacity) dst.push_back(r);
+            else {
+                std::uniform_int_distribution<size_t> choose(0, seen - 1);
+                const size_t slot = choose(rng);
+                if (slot < capacity) dst[slot] = r;
+            }
+        };
+        for (const auto& file : files) {
+            std::ifstream f(file, std::ios::binary | std::ios::ate);
+            const auto bytes = f.tellg();
+            if (bytes < 0 || size_t(bytes) % RECORD_SIZE) throw std::runtime_error("partial record: " + file);
+            f.seekg(0); Record r;
+            while (f.read(reinterpret_cast<char*>(&r), RECORD_SIZE)) {
+                ++raw;
+                if (!validRecord(r)) { ++invalid; continue; }
+                const uint64_t key = recordKey(r);
+                if (!unique.insert(key).second) { ++duplicate; continue; }
+                // Identical boards always enter the same split, across all shards.
+                if (key % 10 == 0) sampleInto(validation, valLimit, valSeen, r);
+                else sampleInto(train, maxSamples, trainSeen, r);
+            }
+        }
+        unique.clear(); unique.rehash(0);
+        if (train.empty() || validation.empty()) throw std::runtime_error("empty training or validation split");
+        std::printf("raw=%zu invalid=%zu duplicate=%zu train=%zu validation=%zu seed=%u threads=%d\n",
+                    raw, invalid, duplicate, train.size(), validation.size(), seed, threads);
+        std::fflush(stdout);
+        Net net; net.init(rng);
+        Adam aW1, aB1, aW2, aB2, aW3, aB3;
+        aW1.ensure(net.w1.size()); aB1.ensure(net.b1.size()); aW2.ensure(net.w2.size());
+        aB2.ensure(net.b2.size()); aW3.ensure(L2); aB3.ensure(1);
+        std::vector<Grads> locals(static_cast<size_t>(threads));
+        Grads g;
+        std::vector<Sample> samples(static_cast<size_t>(batch)), valSamples(validation.size());
+        for (size_t i = 0; i < validation.size(); ++i) decode(validation[i], valSamples[i]);
+        std::vector<size_t> order(train.size());
+        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+        long step = 0;
+        double best = std::numeric_limits<double>::infinity();
+        int stale = 0;
+        const double start = omp_get_wtime();
+        for (int epoch = 1; epoch <= epochs; ++epoch) {
+            std::shuffle(order.begin(), order.end(), rng);
+            double epochLoss = 0;
+            size_t seen = 0;
+            for (size_t offset = 0; offset < order.size(); offset += size_t(batch)) {
+                const int n = int(std::min(size_t(batch), order.size() - offset));
+                for (int i = 0; i < n; ++i) {
+                    auto& sample = samples[size_t(i)];
+                    decode(train[order[offset + size_t(i)]], sample);
+                    if (rng() & 1) {
+                        sample.turn ^= 1;
+                        std::swap(sample.count[0], sample.count[1]);
+                        for (int k = 0; k < MAX_ACTIVE; ++k) std::swap(sample.feat[0][k], sample.feat[1][k]);
+                    }
+                }
+                for (auto& lg : locals) lg.zero(net);
                 double lossSum = 0;
-                #pragma omp parallel num_threads(nthreads)
+                #pragma omp parallel reduction(+:lossSum)
                 {
                     Grads& lg = locals[size_t(omp_get_thread_num())];
-                    lg.zero(net);
-                    double ls = 0;
                     #pragma omp for schedule(static)
-                    for (int i = 0; i < n; ++i) ls += trainOne(net, samples[size_t(i)], lg);
-                    #pragma omp critical
-                    lossSum += ls;
+                    for (int i = 0; i < n; ++i) lossSum += trainOne(net, samples[size_t(i)], lg);
                 }
-                Grads g;
                 g.zero(net);
                 for (const auto& lg : locals) g.addFrom(lg);
-
                 const float inv = 1.0f / float(n);
                 for (int row : g.touched) {
                     float* base = &g.dw1[size_t(row) * 2 * L1];
@@ -412,39 +464,49 @@ int main(int argc, char** argv) {
                 for (auto& x : g.db2) x *= inv;
                 for (auto& x : g.dw3) x *= inv;
                 g.db3 *= inv;
-
+                if (!std::isfinite(lossSum)) throw std::runtime_error("non-finite training loss");
                 ++step;
-                // Slow inverse-time decay: 2% by step 1000, 20% by step 12000.
-                const float lrNow = lr / (1.0f + float(step) / 50000.0f);
+                const float lrNow = lr / (1.0f + float(step) / 10000.0f);
                 aW1.step(net.w1.data(), g.dw1.data(), net.w1.size(), lrNow, step);
                 aB1.step(net.b1.data(), g.db1.data(), net.b1.size(), lrNow, step);
                 aW2.step(net.w2.data(), g.dw2.data(), net.w2.size(), lrNow, step);
                 aB2.step(net.b2.data(), g.db2.data(), net.b2.size(), lrNow, step);
                 aW3.step(net.w3.data(), g.dw3.data(), L2, lrNow, step);
                 aB3.step(&net.b3, &g.db3, 1, lrNow, step);
-
-                epochLoss += lossSum;
-                seen += n;
-                if (step % 20 == 0 || step < 5) {
-                    std::printf("step %ld loss %.6f lr %.6f\n", step, lossSum / n, lrNow);
+                epochLoss += lossSum; seen += size_t(n);
+                if (step % 100 == 0) {
+                    std::printf("step %ld epoch %d loss %.6f samples %zu elapsed %.1f\n", step, epoch, lossSum/n, seen, omp_get_wtime()-start);
                     std::fflush(stdout);
                 }
-                buf.clear();
-                if (maxSamples > 0 && seen >= maxSamples) {
-                    stop = true;
-                    break;
-                }
             }
-            if (stop) break;
+            double valLoss = 0, whiteLoss = 0, blackLoss = 0, zeroLoss = 0;
+            long whites = 0, blacks = 0;
+            #pragma omp parallel for reduction(+:valLoss,whiteLoss,blackLoss,zeroLoss,whites,blacks) schedule(static)
+            for (long i = 0; i < long(valSamples.size()); ++i) {
+                const auto& v = valSamples[size_t(i)];
+                const double diff = predict(net, v) - v.target;
+                const double err = diff * diff;
+                valLoss += err; zeroLoss += double(v.target) * v.target;
+                if (v.turn) { blackLoss += err; ++blacks; } else { whiteLoss += err; ++whites; }
+            }
+            valLoss /= valSamples.size();
+            if (!std::isfinite(valLoss)) throw std::runtime_error("non-finite validation loss");
+            std::printf("epoch %d train_mse %.6f validation_mse %.6f white_mse %.6f black_mse %.6f zero_mse %.6f samples %zu elapsed %.1f\n",
+                        epoch, epochLoss/seen, valLoss, whiteLoss/std::max(1L,whites), blackLoss/std::max(1L,blacks),
+                        zeroLoss/valSamples.size(), seen, omp_get_wtime()-start);
+            if (valLoss < best) {
+                best = valLoss; stale = 0;
+                writeNet(net, outPath + ".tmp", g_scale);
+                if (std::rename((outPath + ".tmp").c_str(), outPath.c_str()) != 0)
+                    throw std::runtime_error("checkpoint rename failed");
+                std::printf("best_checkpoint %s validation_mse %.6f\n", outPath.c_str(), best);
+            } else ++stale;
+            std::fflush(stdout);
+            if (patience > 0 && stale >= patience) { std::puts("early_stop"); break; }
         }
-
-        std::printf("epoch %d loss %.6f samples %ld\n", epoch,
-                    seen ? epochLoss / double(seen) : 0.0, seen);
-        std::fflush(stdout);
-        writeNet(net, outPath, g_scale);
-        std::printf("wrote %s\n", outPath.c_str());
-        std::fflush(stdout);
-        if (stop) break;
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "trainer error: %s\n", e.what());
+        return 1;
     }
-    return 0;
 }

@@ -1,0 +1,2477 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080a0d">
+  <title>离弦 · 训练监控台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2312151a'/%3E%3Cpath d='M18 46 L46 18 M28 18 H46 V36' stroke='%23ffc46b' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #080a0d;
+      --bg-soft: #0d1014;
+      --panel: rgba(19, 23, 29, 0.88);
+      --panel-2: #1a1f27;
+      --ink: #f4eee3;
+      --ink-soft: #d9cfc0;
+      --muted: #938b80;
+      --faint: #6d675e;
+      --line: #282e37;
+      --line-soft: #20252d;
+      --accent: #e8a34a;
+      --accent-bright: #ffc46b;
+      --ember: #e2603f;
+      --cyan: #63d6c9;
+      --cyan-soft: #9cebe2;
+      --green: #77b78a;
+      --red: #e06b5b;
+      --radius-lg: 22px;
+      --radius-md: 16px;
+      --radius-sm: 11px;
+      --shadow: 0 26px 64px rgba(0, 0, 0, 0.45);
+      --font-sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      color-scheme: dark;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 4%, rgba(226, 96, 63, 0.14), transparent 30%),
+        radial-gradient(circle at 82% 0%, rgba(232, 163, 74, 0.09), transparent 32%),
+        radial-gradient(circle at 50% 110%, rgba(99, 214, 201, 0.045), transparent 40%),
+        linear-gradient(160deg, #080a0d 0%, #0c0f14 52%, #07090c 100%);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.028;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+    }
+
+    .ambient {
+      position: fixed;
+      z-index: 0;
+      border-radius: 999px;
+      filter: blur(72px);
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    .ambient-a {
+      width: 340px;
+      height: 340px;
+      top: -150px;
+      right: 6%;
+      background: rgba(226, 96, 63, 0.15);
+    }
+
+    .ambient-b {
+      width: 420px;
+      height: 420px;
+      bottom: -230px;
+      left: -120px;
+      background: rgba(232, 163, 74, 0.08);
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      width: min(1380px, 100%);
+      margin: 0 auto;
+      padding: 20px clamp(13px, 2.6vw, 30px) 22px;
+    }
+
+    .app::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 8%;
+      right: 8%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(232, 163, 74, 0.55), rgba(99, 214, 201, 0.28), transparent);
+      pointer-events: none;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* top bar                                                       */
+    /* ------------------------------------------------------------ */
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      flex: 0 0 auto;
+      border: 1px solid rgba(232, 163, 74, 0.5);
+      border-radius: 14px;
+      background:
+        linear-gradient(145deg, rgba(232, 163, 74, 0.22), rgba(226, 96, 63, 0.08)),
+        #12151a;
+      color: var(--accent-bright);
+      font-size: 24px;
+      transform: rotate(-8deg);
+      box-shadow: inset 0 0 22px rgba(232, 163, 74, 0.08), 0 10px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: clamp(21px, 2.1vw, 28px);
+      line-height: 1.05;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+
+    .brand p {
+      margin: 5px 0 0;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .project-path {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      max-width: min(460px, 62vw);
+      padding: 6px 11px;
+      border: 1px solid var(--line-soft);
+      border-radius: 999px;
+      background: rgba(13, 16, 20, 0.6);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: #8a8378;
+    }
+
+    .project-path .pp-label {
+      flex: 0 0 auto;
+      color: #5f5a52;
+      letter-spacing: 0.12em;
+    }
+
+    .project-path code {
+      overflow: hidden;
+      color: #b6ad9e;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(21, 25, 31, 0.72);
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 7px rgba(148, 141, 130, 0.45);
+    }
+
+    .pill.status-running {
+      border-color: rgba(119, 183, 138, 0.4);
+      background: rgba(119, 183, 138, 0.08);
+      color: #c6e6cd;
+    }
+
+    .pill.status-running .dot {
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(119, 183, 138, 0.9);
+      animation: pulseGreen 1.9s ease-out infinite;
+    }
+
+    .pill.status-training {
+      border-color: rgba(232, 163, 74, 0.42);
+      background: rgba(232, 163, 74, 0.08);
+      color: #f5d9ae;
+    }
+
+    .pill.status-training .dot {
+      background: var(--accent-bright);
+      box-shadow: 0 0 8px rgba(255, 196, 107, 0.9);
+      animation: pulseAmber 1.7s ease-out infinite;
+    }
+
+    .pill.status-stopped {
+      border-color: rgba(224, 107, 91, 0.3);
+      color: #d4a49c;
+    }
+
+    .pill.status-stopped .dot {
+      background: rgba(224, 107, 91, 0.72);
+      box-shadow: 0 0 6px rgba(224, 107, 91, 0.5);
+    }
+
+    .pill.status-idle .dot {
+      background: #66615a;
+      box-shadow: none;
+    }
+
+    @keyframes pulseGreen {
+      0% { box-shadow: 0 0 0 0 rgba(119, 183, 138, 0.5); }
+      70% { box-shadow: 0 0 0 8px rgba(119, 183, 138, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(119, 183, 138, 0); }
+    }
+
+    @keyframes pulseAmber {
+      0% { box-shadow: 0 0 0 0 rgba(255, 196, 107, 0.46); }
+      70% { box-shadow: 0 0 0 8px rgba(255, 196, 107, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(255, 196, 107, 0); }
+    }
+
+    /* ------------------------------------------------------------ */
+    /* hero counters                                                 */
+    /* ------------------------------------------------------------ */
+
+    .hero {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 11px;
+      margin-bottom: 14px;
+    }
+
+    .metric {
+      position: relative;
+      overflow: hidden;
+      min-width: 0;
+      padding: 13px 15px 11px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background:
+        linear-gradient(155deg, rgba(255, 255, 255, 0.035), transparent 46%),
+        rgba(18, 22, 28, 0.82);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+    }
+
+    .metric::before {
+      content: "";
+      position: absolute;
+      inset: -55% -10% auto -10%;
+      height: 130px;
+      background: radial-gradient(62% 100% at 28% 0%, rgba(232, 163, 74, 0.13), transparent 68%);
+      pointer-events: none;
+    }
+
+    .metric::after {
+      content: "";
+      position: absolute;
+      left: 13px;
+      right: 13px;
+      bottom: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(232, 163, 74, 0.5), transparent);
+      opacity: 0.75;
+    }
+
+    .metric.tone-cyan::before {
+      background: radial-gradient(62% 100% at 28% 0%, rgba(99, 214, 201, 0.11), transparent 68%);
+    }
+
+    .metric.tone-cyan::after {
+      background: linear-gradient(90deg, transparent, rgba(99, 214, 201, 0.42), transparent);
+    }
+
+    .metric.tone-ember::before {
+      background: radial-gradient(62% 100% at 28% 0%, rgba(226, 96, 63, 0.15), transparent 68%);
+    }
+
+    .metric.tone-ember::after {
+      background: linear-gradient(90deg, transparent, rgba(226, 96, 63, 0.5), transparent);
+    }
+
+    .metric-label {
+      position: relative;
+      display: block;
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .metric-number {
+      position: relative;
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      min-height: 36px;
+      margin: 9px 0 4px;
+    }
+
+    .metric-number strong {
+      font-family: var(--font-mono);
+      font-size: clamp(22px, 2.2vw, 31px);
+      line-height: 1;
+      font-weight: 500;
+      letter-spacing: -0.035em;
+      font-variant-numeric: tabular-nums;
+      background: linear-gradient(180deg, #fff6e6, #ffc46b 56%, #e39a3d);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 0 16px rgba(232, 163, 74, 0.2));
+      white-space: nowrap;
+    }
+
+    .metric.tone-ember .metric-number strong {
+      background: linear-gradient(180deg, #ffe9dc, #ff9c63 56%, #e2603f);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 0 16px rgba(226, 96, 63, 0.24));
+    }
+
+    .metric.tone-cyan .metric-number strong {
+      background: linear-gradient(180deg, #e7fffb, #8fe6dc 56%, #4ec4b7);
+      -webkit-background-clip: text;
+      background-clip: text;
+      filter: drop-shadow(0 0 16px rgba(99, 214, 201, 0.22));
+    }
+
+    .metric-number small {
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.05em;
+    }
+
+    .metric-foot {
+      position: relative;
+      display: block;
+      overflow: hidden;
+      color: #7a7369;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.03em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* layout                                                        */
+    /* ------------------------------------------------------------ */
+
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.58fr) minmax(330px, 1fr);
+      gap: 13px;
+      align-items: start;
+    }
+
+    .col-main,
+    .col-side {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      min-width: 0;
+    }
+
+    .panel {
+      position: relative;
+      overflow: hidden;
+      padding: 14px 15px 13px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background:
+        linear-gradient(158deg, rgba(255, 255, 255, 0.028), transparent 44%),
+        var(--panel);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+    }
+
+    .panel::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+      pointer-events: none;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 9px;
+    }
+
+    .panel h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.11em;
+    }
+
+    .panel-note {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+    }
+
+    .loss-panel {
+      border-color: rgba(232, 163, 74, 0.2);
+      background:
+        radial-gradient(circle at 6% 0%, rgba(226, 96, 63, 0.1), transparent 42%),
+        linear-gradient(158deg, rgba(255, 255, 255, 0.03), transparent 44%),
+        var(--panel);
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 226px;
+    }
+
+    .chart-wrap.short {
+      height: 116px;
+    }
+
+    .chart-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .chart-empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--faint);
+      font-size: 11.5px;
+      letter-spacing: 0.18em;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(8, 10, 13, 0), rgba(8, 10, 13, 0.28));
+    }
+
+    .chart-empty span {
+      animation: breathe 3.4s ease-in-out infinite;
+    }
+
+    @keyframes breathe {
+      0%, 100% { opacity: 0.5; }
+      50% { opacity: 0.95; }
+    }
+
+    /* ------------------------------------------------------------ */
+    /* log terminal                                                  */
+    /* ------------------------------------------------------------ */
+
+    .log-panel {
+      padding-bottom: 11px;
+    }
+
+    .log-tools {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .follow-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+    }
+
+    .follow-btn i {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #5b564f;
+    }
+
+    .follow-btn:hover {
+      color: var(--ink-soft);
+      border-color: #3a414c;
+    }
+
+    .follow-btn.active {
+      border-color: rgba(232, 163, 74, 0.38);
+      background: rgba(232, 163, 74, 0.08);
+      color: var(--accent-bright);
+    }
+
+    .follow-btn.active i {
+      background: var(--accent-bright);
+      box-shadow: 0 0 7px rgba(255, 196, 107, 0.85);
+    }
+
+    .log-body {
+      height: calc(14 * 1.6em);
+      overflow-y: auto;
+      padding: 8px 10px;
+      border: 1px solid var(--line-soft);
+      border-radius: 10px;
+      background: rgba(6, 8, 11, 0.66);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.6;
+      scrollbar-width: thin;
+      scrollbar-color: #343a44 transparent;
+      overscroll-behavior: contain;
+    }
+
+    .log-line {
+      display: flex;
+      gap: 8px;
+      color: var(--ink-soft);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-tag {
+      flex: 0 0 auto;
+      min-width: 29px;
+      padding-top: 1px;
+      color: #5f6a63;
+      font-size: 8.5px;
+      letter-spacing: 0.08em;
+      text-align: right;
+      user-select: none;
+    }
+
+    .log-text {
+      min-width: 0;
+    }
+
+    .log-gen {
+      color: #a9d9b6;
+    }
+
+    .log-gen .log-tag {
+      color: var(--green);
+    }
+
+    .log-train {
+      color: #e9c793;
+    }
+
+    .log-train .log-tag {
+      color: var(--accent);
+    }
+
+    .log-error {
+      border-radius: 4px;
+      background: rgba(224, 107, 91, 0.1);
+      color: #ffb3a6;
+    }
+
+    .log-error .log-tag {
+      color: var(--red);
+    }
+
+    .log-placeholder {
+      color: #5d574f;
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* load / gauges                                                 */
+    /* ------------------------------------------------------------ */
+
+    .load-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 2px 0 6px;
+    }
+
+    .load-row {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr) 46px;
+      align-items: center;
+      gap: 9px;
+      color: var(--muted);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+    }
+
+    .load-row strong {
+      color: var(--ink-soft);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 400;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .load-track {
+      position: relative;
+      height: 7px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #232830;
+    }
+
+    .load-fill {
+      width: 0;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(232, 163, 74, 0.5), var(--accent-bright));
+      box-shadow: 0 0 12px rgba(232, 163, 74, 0.32);
+      transition: width 750ms cubic-bezier(0.22, 0.7, 0.2, 1);
+    }
+
+    .load-fill.cool {
+      background: linear-gradient(90deg, rgba(99, 214, 201, 0.45), var(--cyan));
+      box-shadow: 0 0 12px rgba(99, 214, 201, 0.28);
+    }
+
+    .gauge-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      justify-items: center;
+      padding: 8px 0 4px;
+    }
+
+    .gauge {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 102px;
+      height: 102px;
+      --gauge-color: var(--accent);
+    }
+
+    .gauge[data-tone="ember"] {
+      --gauge-color: var(--ember);
+    }
+
+    .gauge[data-tone="cyan"] {
+      --gauge-color: var(--cyan);
+    }
+
+    .gauge[data-tone="green"] {
+      --gauge-color: var(--green);
+    }
+
+    .gauge-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(
+        from -90deg,
+        var(--gauge-color) calc(var(--pct, 0) * 1%),
+        rgba(255, 255, 255, 0.065) 0
+      );
+      -webkit-mask: radial-gradient(closest-side, transparent 71%, #000 72%);
+      mask: radial-gradient(closest-side, transparent 71%, #000 72%);
+    }
+
+    .gauge::after {
+      content: "";
+      position: absolute;
+      inset: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.045);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .gauge-core {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .gauge-core strong {
+      font-family: var(--font-mono);
+      font-size: 19px;
+      font-weight: 500;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gauge-core small {
+      color: var(--muted);
+      font-size: 8.5px;
+      letter-spacing: 0.1em;
+    }
+
+    .cpu-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 2px 0;
+      border-top: 1px solid var(--line-soft);
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.04em;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* GPU                                                           */
+    /* ------------------------------------------------------------ */
+
+    .gpu-empty {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-height: 112px;
+      padding: 12px 14px;
+      overflow: hidden;
+      border: 1px dashed #2c333d;
+      border-radius: 12px;
+      background:
+        repeating-linear-gradient(0deg, rgba(99, 214, 201, 0.042) 0 1px, transparent 1px 15px),
+        repeating-linear-gradient(90deg, rgba(99, 214, 201, 0.042) 0 1px, transparent 1px 15px),
+        radial-gradient(circle at 18% 8%, rgba(99, 214, 201, 0.07), transparent 58%),
+        rgba(7, 10, 13, 0.55);
+    }
+
+    .gpu-empty::after {
+      content: "";
+      position: absolute;
+      inset: -70% 0;
+      background: linear-gradient(180deg, transparent 41%, rgba(99, 214, 201, 0.09) 50%, transparent 59%);
+      pointer-events: none;
+      animation: gpuScan 7.5s linear infinite;
+    }
+
+    @keyframes gpuScan {
+      0% { transform: translateY(-12%); }
+      100% { transform: translateY(12%); }
+    }
+
+    .gpu-glyph {
+      flex: 0 0 auto;
+      width: 46px;
+      height: 46px;
+      color: rgba(99, 214, 201, 0.48);
+    }
+
+    .gpu-glyph .pins {
+      animation: pinFlow 6s linear infinite;
+    }
+
+    @keyframes pinFlow {
+      to { stroke-dashoffset: -30; }
+    }
+
+    .gpu-empty-text strong {
+      display: block;
+      color: #c9e6e1;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+    }
+
+    .gpu-empty-text small {
+      display: block;
+      margin-top: 4px;
+      color: #77716a;
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      line-height: 1.6;
+      letter-spacing: 0.03em;
+    }
+
+    .gpu-name {
+      overflow: hidden;
+      margin: 1px 0 4px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .gpu-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .gpu-stats div {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border: 1px solid var(--line-soft);
+      border-radius: 9px;
+      background: rgba(9, 12, 16, 0.52);
+      color: var(--muted);
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+    }
+
+    .gpu-stats strong {
+      color: var(--cyan-soft);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* strength                                                      */
+    /* ------------------------------------------------------------ */
+
+    .panel-subhead {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 11px 0 7px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .panel-subhead h3 {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+    }
+
+    .panel-subhead span {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.04em;
+    }
+
+    .elo-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 168px;
+      overflow-y: auto;
+      padding-right: 2px;
+      scrollbar-width: thin;
+      scrollbar-color: #343a44 transparent;
+    }
+
+    .elo-item {
+      padding: 6px 8px 7px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.018);
+    }
+
+    .elo-meta {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      margin-bottom: 5px;
+      color: var(--ink-soft);
+      font-size: 9.5px;
+    }
+
+    .elo-label {
+      max-width: 44%;
+      overflow: hidden;
+      font-family: var(--font-mono);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .elo-note {
+      flex: 1;
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 8.5px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .elo-value {
+      margin-left: auto;
+      color: var(--accent-bright);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .elo-track {
+      position: relative;
+      height: 5px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #22272f;
+    }
+
+    .elo-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(232, 163, 74, 0.45), var(--accent-bright));
+      box-shadow: 0 0 8px rgba(232, 163, 74, 0.28);
+      transition: left 650ms ease, width 650ms ease;
+    }
+
+    .elo-item.neg .elo-value {
+      color: #e8998c;
+    }
+
+    .elo-item.neg .elo-fill {
+      background: linear-gradient(90deg, rgba(224, 107, 91, 0.42), #e06b5b);
+      box-shadow: none;
+    }
+
+    .empty-note {
+      padding: 13px 4px;
+      color: var(--faint);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-align: center;
+    }
+
+    .ckpt-wrap {
+      max-height: 142px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: #343a44 transparent;
+    }
+
+    .ckpt-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.5px;
+    }
+
+    .ckpt-table th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 4px 5px;
+      border-bottom: 1px solid var(--line-soft);
+      background: #141920;
+      color: #7c756b;
+      font-size: 8px;
+      font-weight: 400;
+      letter-spacing: 0.1em;
+      text-align: left;
+      text-transform: uppercase;
+    }
+
+    .ckpt-table td {
+      padding: 5px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+      color: var(--ink-soft);
+      white-space: nowrap;
+    }
+
+    .ckpt-table td.name {
+      max-width: 132px;
+      overflow: hidden;
+      color: #e6d6bd;
+      font-family: var(--font-mono);
+      text-overflow: ellipsis;
+    }
+
+    .ckpt-table td.num,
+    .ckpt-table td.time {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      text-align: right;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* footer                                                        */
+    /* ------------------------------------------------------------ */
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 13px;
+      padding: 0 2px;
+      color: #6b655c;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+    }
+
+    .conn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .conn i {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 6px rgba(119, 183, 138, 0.8);
+    }
+
+    .footer.offline .conn i {
+      background: var(--red);
+      box-shadow: 0 0 6px rgba(224, 107, 91, 0.8);
+    }
+
+    .footer.offline .conn span {
+      color: #b98077;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ------------------------------------------------------------ */
+    /* responsive                                                    */
+    /* ------------------------------------------------------------ */
+
+    @media (max-width: 1180px) {
+      .hero {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 900px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .chart-wrap {
+        height: 210px;
+      }
+
+      .chart-wrap.short {
+        height: 112px;
+      }
+
+      .project-path {
+        max-width: 100%;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .app {
+        padding-top: 15px;
+      }
+
+      .brand p {
+        display: none;
+      }
+
+      .brand-mark {
+        width: 41px;
+        height: 41px;
+        font-size: 21px;
+      }
+
+      .hero {
+        grid-template-columns: 1fr;
+      }
+
+      .metric-number strong {
+        font-size: 27px;
+      }
+
+      .project-path code {
+        max-width: 54vw;
+      }
+
+      .chart-wrap {
+        height: 186px;
+      }
+
+      .log-body {
+        font-size: 9.5px;
+      }
+
+      .gauge {
+        width: 92px;
+        height: 92px;
+      }
+
+      .top-actions {
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+
+      .cluster-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 176, 88, 0.14);
+        font-size: 11.5px;
+        color: var(--fg-faint, #8a7a68);
+      }
+      .cluster-box {
+        margin-top: 14px;
+        padding: 12px 14px;
+        border: 1px solid rgba(255, 176, 88, 0.22);
+        border-radius: 12px;
+        background: linear-gradient(180deg, rgba(255, 176, 88, 0.06), rgba(255, 120, 60, 0.03));
+      }
+      .cluster-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        letter-spacing: 0.02em;
+        margin-bottom: 10px;
+        color: var(--fg-dim, #b9a894);
+      }
+      .cluster-head strong { color: var(--fg, #f4e8d8); font-weight: 600; }
+      .cluster-dot {
+        width: 7px; height: 7px; border-radius: 50%;
+        background: #6be08a;
+        box-shadow: 0 0 8px rgba(107, 224, 138, 0.8);
+        animation: clusterPulse 2s ease-in-out infinite;
+      }
+      .cluster-state.is-running { color: #6be08a; }
+      .cluster-state {
+        margin-left: auto;
+        font-size: 11px;
+        color: #6be08a;
+        border: 1px solid rgba(107, 224, 138, 0.35);
+        border-radius: 999px;
+        padding: 2px 8px;
+      }
+      .cluster-note {
+        margin-top: 8px;
+        font-size: 11px;
+        color: var(--fg-faint, #8a7a68);
+        font-variant-numeric: tabular-nums;
+      }
+      @keyframes clusterPulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .cluster-dot { animation: none; }
+      }
+    </style>
+</head>
+<body>
+  <div class="ambient ambient-a" aria-hidden="true"></div>
+  <div class="ambient ambient-b" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">↗</div>
+        <div>
+          <h1>离弦 · 训练监控台</h1>
+          <p>nnue training telemetry · live</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <div class="project-path" title="监控目录：tools/nnue">
+          <span class="pp-label">监控路径</span>
+          <code>tools/nnue</code>
+        </div>
+        <span id="statusPill" class="pill status-idle" role="status" aria-live="polite">
+          <i class="dot" aria-hidden="true"></i>
+          <span id="statusText">连接中…</span>
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" aria-label="核心指标">
+        <article class="metric">
+          <span class="metric-label">已生成局面</span>
+          <div class="metric-number"><strong id="mPositions">0</strong></div>
+          <span class="metric-foot" id="mPositionsFoot">0 个分片 · 120 B/条</span>
+        </article>
+        <article class="metric tone-cyan">
+          <span class="metric-label">数据吞吐</span>
+          <div class="metric-number"><strong id="mRate">0</strong><small>局面/秒</small></div>
+          <span class="metric-foot" id="mRateFoot">由生成进度推算</span>
+        </article>
+        <article class="metric tone-ember">
+          <span class="metric-label">当前损失</span>
+          <div class="metric-number"><strong id="mLoss">0.00000</strong><small>loss</small></div>
+          <span class="metric-foot" id="mLossFoot">等待训练数据</span>
+        </article>
+        <article class="metric">
+          <span class="metric-label">训练步数</span>
+          <div class="metric-number"><strong id="mSteps">0</strong><small>步</small></div>
+          <span class="metric-foot" id="mStepsFoot">latest step</span>
+        </article>
+        <article class="metric">
+          <span class="metric-label">训练轮次</span>
+          <div class="metric-number"><strong id="mEpoch">0</strong><small>轮</small></div>
+          <span class="metric-foot" id="mEpochFoot">epoch</span>
+        </article>
+        <article class="metric">
+          <span class="metric-label">数据总量</span>
+          <div class="metric-number"><strong id="mData">0.00</strong><small>GB</small></div>
+          <span class="metric-foot" id="mDataFoot">0 字节</span>
+        </article>
+      </section>
+
+      <section class="grid">
+        <div class="col-main">
+          <section class="panel loss-panel" aria-label="损失曲线">
+            <div class="panel-head">
+              <h2>损失曲线</h2>
+              <span class="panel-note" id="lossNote">最近 300 步 · 实时</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="lossChart" aria-label="损失随训练步数变化曲线"></canvas>
+              <div class="chart-empty" id="lossEmpty"><span>等待训练数据…</span></div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="数据吞吐">
+            <div class="panel-head">
+              <h2>数据吞吐</h2>
+              <span class="panel-note">局面 / 分钟 · 客户端采样</span>
+            </div>
+            <div class="chart-wrap short">
+              <canvas id="rateChart" aria-label="数据吞吐历史曲线"></canvas>
+              <div class="chart-empty" id="rateEmpty"><span>采样中…</span></div>
+            </div>
+          </section>
+
+          <section class="panel log-panel" aria-label="训练日志">
+            <div class="panel-head">
+              <h2>实时日志</h2>
+              <div class="log-tools">
+                <span class="panel-note" id="logNote">gen + train · 最近 120 行</span>
+                <button id="followBtn" class="follow-btn active" type="button" aria-pressed="true">
+                  <i aria-hidden="true"></i><span id="followText">跟随</span>
+                </button>
+              </div>
+            </div>
+            <div class="log-body" id="logBody" role="log" aria-live="off">
+              <div class="log-line log-placeholder"><span class="log-tag">SYS</span><span>等待日志输出…</span></div>
+            </div>
+          </section>
+        </div>
+
+        <div class="col-side">
+          <section class="panel" aria-label="CPU 与内存">
+            <div class="panel-head">
+              <h2>系统负载</h2>
+              <span class="panel-note" id="cpuNote">load average</span>
+            </div>
+            <div class="load-list">
+              <div class="load-row">
+                <span>1 分钟</span>
+                <div class="load-track"><div class="load-fill" id="loadBar1"></div></div>
+                <strong id="loadVal1">0.00</strong>
+              </div>
+              <div class="load-row">
+                <span>5 分钟</span>
+                <div class="load-track"><div class="load-fill cool" id="loadBar5"></div></div>
+                <strong id="loadVal5">0.00</strong>
+              </div>
+            </div>
+            <div class="gauge-row">
+              <div class="gauge" data-tone="amber" id="gaugeCpu">
+                <div class="gauge-ring"></div>
+                <div class="gauge-core"><strong class="gauge-value">0%</strong><small>CPU 负载</small></div>
+              </div>
+              <div class="gauge" data-tone="ember" id="gaugeMem">
+                <div class="gauge-ring"></div>
+                <div class="gauge-core"><strong class="gauge-value">0%</strong><small>内存占用</small></div>
+              </div>
+            </div>
+            <div class="cpu-foot">
+              <span id="cpuCores">— 核</span>
+              <span id="cpuMemText">内存 —</span>
+            </div>
+            <div class="cluster-line" id="clusterLine" hidden>
+              <span class="cluster-dot" aria-hidden="true"></span>
+              <span id="clusterLabel">云端节点</span>
+              <span class="cluster-state" id="clusterState">—</span>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="GPU">
+            <div class="panel-head">
+              <h2>GPU</h2>
+              <span class="panel-note" id="gpuNote">自动探测</span>
+            </div>
+            <div class="gpu-empty" id="gpuEmpty">
+              <svg class="gpu-glyph" viewBox="0 0 64 64" aria-hidden="true">
+                <rect x="14" y="14" width="36" height="36" rx="5" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.8"/>
+                <rect x="24" y="24" width="16" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.65"/>
+                <path class="pins" d="M14 22H6M14 32H6M14 42H6M50 22h8M50 32h8M50 42h8M22 14V6M32 14V6M42 14V6M22 50v8M32 50v8M42 50v8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <div class="gpu-empty-text">
+                <strong>未检测到 GPU · CPU 训练模式</strong>
+                <small>自动尝试 nvidia-smi / rocm-smi · 渲染仍全部在本地完成</small>
+              </div>
+            </div>
+            <div class="gpu-live hidden" id="gpuLive">
+              <div class="gpu-name" id="gpuName">—</div>
+              <div class="gauge-row">
+                <div class="gauge" data-tone="cyan" id="gaugeGpuUtil">
+                  <div class="gauge-ring"></div>
+                  <div class="gauge-core"><strong class="gauge-value">0%</strong><small>利用率</small></div>
+                </div>
+                <div class="gauge" data-tone="green" id="gaugeGpuMem">
+                  <div class="gauge-ring"></div>
+                  <div class="gauge-core"><strong class="gauge-value">0%</strong><small>显存占用</small></div>
+                </div>
+              </div>
+              <div class="gpu-stats">
+                <div><span>温度</span><strong id="gpuTemp">—</strong></div>
+                <div><span>功耗</span><strong id="gpuPower">—</strong></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="棋力与检查点">
+            <div class="panel-head">
+              <h2>棋力评估</h2>
+              <span class="panel-note" id="eloNote">ELO 历史</span>
+            </div>
+            <div class="elo-list" id="eloList">
+              <div class="empty-note">暂无对局数据</div>
+            </div>
+            <div class="panel-subhead">
+              <h3>检查点</h3>
+              <span id="ckptCount">0 个</span>
+            </div>
+            <div class="ckpt-wrap">
+              <table class="ckpt-table">
+                <thead>
+                  <tr><th>文件</th><th>大小</th><th>时间</th></tr>
+                </thead>
+                <tbody id="ckptBody">
+                  <tr><td class="name" colspan="3"><div class="empty-note">暂无权重文件</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <footer class="footer" id="footer">
+        <span class="conn" id="conn"><i aria-hidden="true"></i><span id="connText">实时连接</span></span>
+        <span id="updatedAt">等待数据 · SSE 1.5s</span>
+        <span>离线可用 · 无外部依赖</span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const $ = (selector) => document.querySelector(selector);
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const MONO = '"JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace';
+      const SANS = '"Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const nf0 = new Intl.NumberFormat("zh-CN");
+
+      /* ------------------------------------------------------------ */
+      /* formatters                                                    */
+      /* ------------------------------------------------------------ */
+
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
+
+      function fixed(value, digits) {
+        return Number.isFinite(value) ? value.toFixed(digits) : "—";
+      }
+
+      function compactNumber(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return "—";
+        const abs = Math.abs(number);
+        if (abs >= 1e9) return (number / 1e9).toFixed(abs >= 1e10 ? 1 : 2).replace(/\.0+$/, "") + "B";
+        if (abs >= 1e6) return (number / 1e6).toFixed(abs >= 1e7 ? 1 : 2).replace(/\.0+$/, "") + "M";
+        if (abs >= 1e3) return (number / 1e3).toFixed(abs >= 1e4 ? 0 : 1).replace(/\.0$/, "") + "K";
+        return nf0.format(Math.round(number));
+      }
+
+      function humanSize(bytes) {
+        const value = Number(bytes);
+        if (!Number.isFinite(value) || value <= 0) return "0 B";
+        if (value < 1024) return Math.round(value) + " B";
+        if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+        if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + " MB";
+        return (value / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+      }
+
+      function relativeTime(mtime) {
+        const stamp = Number(mtime);
+        if (!Number.isFinite(stamp) || stamp <= 0) return "—";
+        const diff = Math.max(0, Date.now() - stamp);
+        const seconds = Math.floor(diff / 1000);
+        if (seconds < 45) return "刚刚";
+        const minutes = Math.floor(seconds / 60);
+        if (minutes < 60) return minutes + " 分钟前";
+        const hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + " 小时前";
+        const days = Math.floor(hours / 24);
+        return days + " 天前";
+      }
+
+      function clock(ts) {
+        const date = new Date(Number(ts) || Date.now());
+        return [date.getHours(), date.getMinutes(), date.getSeconds()]
+          .map((part) => String(part).padStart(2, "0"))
+          .join(":");
+      }
+
+      function clockShort(ts) {
+        const date = new Date(Number(ts) || Date.now());
+        return [date.getHours(), date.getMinutes()]
+          .map((part) => String(part).padStart(2, "0"))
+          .join(":");
+      }
+
+      function formatElo(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return "—";
+        const body = Math.abs(number % 1) < 0.05 ? nf0.format(Math.round(number)) : number.toFixed(1);
+        return (number >= 0 ? "+" : "") + body;
+      }
+
+      /* ------------------------------------------------------------ */
+      /* counters                                                      */
+      /* ------------------------------------------------------------ */
+
+      class Counter {
+        constructor(element, format, smoothing) {
+          this.element = element;
+          this.format = format;
+          this.smoothing = smoothing || 0.1;
+          this.value = 0;
+          this.target = 0;
+          this.started = false;
+          this.element.textContent = this.format(0);
+        }
+
+        set(value) {
+          const number = Number(value);
+          this.target = Number.isFinite(number) ? number : 0;
+          if (!this.started) {
+            this.started = true;
+            this.value = reduced.matches ? this.target : 0;
+            this.render();
+          }
+          if (reduced.matches) {
+            this.value = this.target;
+            this.render();
+          }
+        }
+
+        render() {
+          this.element.textContent = this.format(this.value);
+        }
+
+        tick() {
+          const diff = this.target - this.value;
+          const epsilon = Math.abs(this.target) * 0.0004 + 1e-9;
+          if (Math.abs(diff) <= epsilon) {
+            if (this.value !== this.target) {
+              this.value = this.target;
+              this.render();
+            }
+            return false;
+          }
+          // Snap most of a large gap immediately so the readout never lags
+          // reality by more than a frame or two.
+          const ratio = Math.abs(diff) / Math.max(1, Math.abs(this.target));
+          this.value += ratio > 0.25 ? diff * 0.5 : diff * this.smoothing;
+          this.render();
+          return true;
+        }
+      }
+
+      /* ------------------------------------------------------------ */
+      /* gauges                                                        */
+      /* ------------------------------------------------------------ */
+
+      class Gauge {
+        constructor(element, digits) {
+          this.element = element;
+          this.valueElement = element.querySelector(".gauge-value");
+          this.digits = digits == null ? 0 : digits;
+          this.value = 0;
+          this.target = 0;
+          this.render();
+        }
+
+        render() {
+          this.element.style.setProperty("--pct", this.value.toFixed(2));
+          this.valueElement.textContent = this.value.toFixed(this.digits) + "%";
+        }
+
+        set(value) {
+          const number = Number(value);
+          this.target = Number.isFinite(number) ? clamp(number, 0, 100) : 0;
+          if (reduced.matches) {
+            this.value = this.target;
+            this.render();
+          }
+        }
+
+        tick() {
+          const diff = this.target - this.value;
+          if (Math.abs(diff) < 0.12) {
+            if (this.value !== this.target) {
+              this.value = this.target;
+              this.render();
+            }
+            return false;
+          }
+          this.value += diff * 0.13;
+          this.render();
+          return true;
+        }
+      }
+
+      /* ------------------------------------------------------------ */
+      /* canvas line chart                                             */
+      /* ------------------------------------------------------------ */
+
+      function roundedRect(ctx, x, y, width, height, radius) {
+        const r = Math.min(radius, width / 2, height / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + width, y, x + width, y + height, r);
+        ctx.arcTo(x + width, y + height, x, y + height, r);
+        ctx.arcTo(x, y + height, x, y, r);
+        ctx.arcTo(x, y, x + width, y, r);
+        ctx.closePath();
+      }
+
+      class LineChart {
+        constructor(canvas, options) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext("2d");
+          this.options = Object.assign({
+            colors: ["#e8a34a", "#e2603f"],
+            fillTop: "rgba(232, 163, 74, 0.24)",
+            fillBottom: "rgba(232, 163, 74, 0)",
+            glow: "rgba(232, 163, 74, 0.5)",
+            lineCore: "rgba(255, 214, 151, 0.6)",
+            point: "#ffe0ad",
+            showLastValue: false,
+            zeroBase: false,
+            rows: 4,
+            xTitle: "步数",
+            yTitle: "损失",
+            xFormat: compactNumber,
+            yFormat: (value) => fixed(value, 4),
+            valueFormat: (value) => fixed(value, 5),
+          }, options);
+          this.points = [];
+          this.target = [];
+          this.axis = null;
+          this.lastValue = null;
+          this.width = 0;
+          this.height = 0;
+          this.dpr = 1;
+          this.dirty = true;
+          this.sizeCheckedAt = 0;
+          this.resize();
+          if (typeof ResizeObserver !== "undefined") {
+            this.observer = new ResizeObserver(() => this.resize());
+            this.observer.observe(canvas);
+          }
+          window.addEventListener("resize", () => this.resize());
+        }
+
+        resize() {
+          if (!this.ctx) return;
+          const rect = this.canvas.getBoundingClientRect();
+          if (rect.width < 2 || rect.height < 2) {
+            // Layout has not settled yet; the watchdog retries later.
+            this.sizeCheckedAt = 0;
+            return;
+          }
+          const width = Math.max(10, Math.round(rect.width));
+          const height = Math.max(10, Math.round(rect.height));
+          const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+          if (width === this.width && height === this.height && dpr === this.dpr) {
+            this.sizeCheckedAt = Date.now();
+            return;
+          }
+          this.width = width;
+          this.height = height;
+          this.dpr = dpr;
+          this.canvas.width = Math.round(width * dpr);
+          this.canvas.height = Math.round(height * dpr);
+          this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          this.dirty = true;
+          this.sizeCheckedAt = Date.now();
+          this.draw();
+        }
+
+        /** Re-measure at most a few times a second; safe when rAF is paused. */
+        ensureSize() {
+          if (Date.now() - this.sizeCheckedAt < 250) return;
+          this.resize();
+        }
+
+        setData(raw) {
+          this.ensureSize();
+          const values = Array.isArray(raw)
+            ? raw.filter((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))
+            : [];
+          if (!values.length) {
+            this.points = [];
+            this.target = [];
+            this.axis = null;
+            this.lastValue = null;
+            this.dirty = true;
+            return;
+          }
+
+          const xMin = values[0].x;
+          const xMax = values[values.length - 1].x;
+          let yMin = Infinity;
+          let yMax = -Infinity;
+          for (const point of values) {
+            if (point.y < yMin) yMin = point.y;
+            if (point.y > yMax) yMax = point.y;
+          }
+
+          if (this.options.zeroBase) yMin = 0;
+          const spanRaw = yMax - yMin;
+          if (spanRaw <= 0) {
+            const pad = Math.abs(yMax) * 0.1 || 1;
+            yMax += pad;
+            if (!this.options.zeroBase) yMin -= pad;
+          } else {
+            const pad = spanRaw * 0.12;
+            yMax += pad;
+            if (!this.options.zeroBase) yMin -= pad;
+          }
+
+          const spanX = xMax - xMin || 1;
+          const spanY = yMax - yMin || 1;
+          this.axis = { xMin, xMax, yMin, yMax };
+          this.lastValue = values[values.length - 1].y;
+
+          const normalized = values.map((point) => ({
+            x: (point.x - xMin) / spanX,
+            y: 1 - (point.y - yMin) / spanY,
+          }));
+
+          this.target = normalized;
+          if (reduced.matches || !this.points.length) {
+            this.points = normalized.map((point) => ({ x: point.x, y: point.y }));
+            this.dirty = true;
+            return;
+          }
+
+          const offset = this.points.length - normalized.length;
+          const previous = this.points;
+          this.points = normalized.map((point, index) => {
+            const sourceIndex = index + offset;
+            const old = offset >= 0
+              ? previous[sourceIndex]
+              : previous[Math.max(0, sourceIndex)];
+            return {
+              x: point.x,
+              y: old ? old.y : (previous[previous.length - 1] ? previous[previous.length - 1].y : point.y),
+            };
+          });
+          this.dirty = true;
+        }
+
+        tick() {
+          this.ensureSize();
+          let moving = false;
+          for (let index = 0; index < this.points.length; index += 1) {
+            const point = this.points[index];
+            const target = this.target[index];
+            if (!point || !target) continue;
+            point.x = target.x;
+            const diff = target.y - point.y;
+            if (Math.abs(diff) > 0.0004) {
+              point.y += diff * 0.18;
+              moving = true;
+            } else {
+              point.y = target.y;
+            }
+          }
+          if (moving || this.dirty) {
+            this.draw();
+            this.dirty = false;
+          }
+          return moving;
+        }
+
+        draw() {
+          const ctx = this.ctx;
+          const width = this.width;
+          const height = this.height;
+          if (!ctx || width <= 10 || height <= 10) return;
+          ctx.clearRect(0, 0, width, height);
+
+          const compact = width < 380;
+          const pad = {
+            left: compact ? 45 : 52,
+            right: 13,
+            top: 22,
+            bottom: 27,
+          };
+          const plotWidth = Math.max(1, width - pad.left - pad.right);
+          const plotHeight = Math.max(1, height - pad.top - pad.bottom);
+          const rows = this.options.rows;
+          const axis = this.axis;
+
+          ctx.font = (compact ? 8.5 : 9.5) + "px " + MONO;
+          ctx.textBaseline = "middle";
+
+          for (let index = 0; index <= rows; index += 1) {
+            const fraction = index / rows;
+            const y = pad.top + plotHeight * fraction;
+            ctx.strokeStyle = index === rows ? "rgba(255, 255, 255, 0.09)" : "rgba(255, 255, 255, 0.05)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pad.left, Math.round(y) + 0.5);
+            ctx.lineTo(pad.left + plotWidth, Math.round(y) + 0.5);
+            ctx.stroke();
+
+            if (axis) {
+              const value = axis.yMax - (axis.yMax - axis.yMin) * fraction;
+              ctx.fillStyle = "rgba(147, 139, 128, 0.82)";
+              ctx.textAlign = "right";
+              ctx.fillText(this.options.yFormat(value, axis.yMax - axis.yMin, rows), pad.left - 7, y);
+            }
+          }
+
+          for (let index = 1; index < 4; index += 1) {
+            const x = pad.left + plotWidth * (index / 4);
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.022)";
+            ctx.beginPath();
+            ctx.moveTo(Math.round(x) + 0.5, pad.top);
+            ctx.lineTo(Math.round(x) + 0.5, pad.top + plotHeight);
+            ctx.stroke();
+          }
+
+          if (axis) {
+            ctx.font = (compact ? 8.5 : 9) + "px " + MONO;
+            ctx.textBaseline = "top";
+            for (const fraction of [0, 0.5, 1]) {
+              const x = pad.left + plotWidth * fraction;
+              const value = axis.xMin + (axis.xMax - axis.xMin) * fraction;
+              ctx.textAlign = fraction === 0 ? "left" : fraction === 1 ? "right" : "center";
+              ctx.fillStyle = "rgba(147, 139, 128, 0.72)";
+              ctx.fillText(this.options.xFormat(value), x, pad.top + plotHeight + 7);
+            }
+
+            ctx.font = "9px " + SANS;
+            ctx.textBaseline = "top";
+            ctx.textAlign = "left";
+            ctx.fillStyle = "rgba(147, 139, 128, 0.56)";
+            ctx.fillText(this.options.yTitle, pad.left, 3);
+
+            ctx.textAlign = "right";
+            ctx.fillStyle = "rgba(147, 139, 128, 0.46)";
+            ctx.fillText(this.options.xTitle, width - pad.right, 3);
+          }
+
+          if (!this.points.length) return;
+
+          const coordinates = this.points.map((point) => [
+            pad.left + point.x * plotWidth,
+            pad.top + point.y * plotHeight,
+          ]);
+
+          if (coordinates.length > 1) {
+            const area = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotHeight);
+            area.addColorStop(0, this.options.fillTop);
+            area.addColorStop(1, this.options.fillBottom);
+            ctx.beginPath();
+            ctx.moveTo(coordinates[0][0], pad.top + plotHeight);
+            for (const [x, y] of coordinates) ctx.lineTo(x, y);
+            ctx.lineTo(coordinates[coordinates.length - 1][0], pad.top + plotHeight);
+            ctx.closePath();
+            ctx.fillStyle = area;
+            ctx.fill();
+          }
+
+          const stroke = ctx.createLinearGradient(pad.left, 0, pad.left + plotWidth, 0);
+          stroke.addColorStop(0, this.options.colors[0]);
+          stroke.addColorStop(1, this.options.colors[1]);
+
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(coordinates[0][0], coordinates[0][1]);
+          for (let index = 1; index < coordinates.length; index += 1) {
+            ctx.lineTo(coordinates[index][0], coordinates[index][1]);
+          }
+          ctx.save();
+          ctx.shadowColor = this.options.glow;
+          ctx.shadowBlur = 15;
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+          ctx.strokeStyle = this.options.lineCore;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+
+          const last = coordinates[coordinates.length - 1];
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(last[0], last[1], 7, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 196, 107, 0.12)";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(last[0], last[1], 3.1, 0, Math.PI * 2);
+          ctx.fillStyle = this.options.point;
+          ctx.shadowColor = "rgba(255, 196, 107, 0.9)";
+          ctx.shadowBlur = 10;
+          ctx.fill();
+          ctx.restore();
+
+          if (this.options.showLastValue && Number.isFinite(this.lastValue)) {
+            const label = this.options.valueFormat(this.lastValue);
+            ctx.font = "10px " + MONO;
+            const textWidth = ctx.measureText(label).width;
+            const boxWidth = textWidth + 13;
+            const boxHeight = 17;
+            let boxX = last[0] + 9;
+            let boxY = last[1] - boxHeight - 7;
+            if (boxX + boxWidth > pad.left + plotWidth) boxX = last[0] - boxWidth - 9;
+            if (boxX < pad.left) boxX = pad.left;
+            if (boxY < pad.top) boxY = last[1] + 9;
+            roundedRect(ctx, boxX, boxY, boxWidth, boxHeight, 5);
+            ctx.fillStyle = "rgba(9, 12, 16, 0.84)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(232, 163, 74, 0.36)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = "#ffd79a";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, boxX + boxWidth / 2, boxY + boxHeight / 2 + 0.5);
+          }
+        }
+      }
+
+      /* ------------------------------------------------------------ */
+      /* DOM references                                                */
+      /* ------------------------------------------------------------ */
+
+      const statusPill = $("#statusPill");
+      const statusText = $("#statusText");
+      const lossEmpty = $("#lossEmpty");
+      const rateEmpty = $("#rateEmpty");
+      const logBody = $("#logBody");
+      const followBtn = $("#followBtn");
+      const followText = $("#followText");
+      const footer = $("#footer");
+      const connText = $("#connText");
+      const updatedAt = $("#updatedAt");
+
+      const counters = {
+        positions: new Counter($("#mPositions"), (value) => compactNumber(value), 0.12),
+        rate: new Counter($("#mRate"), (value) => nf0.format(Math.round(value)), 0.12),
+        loss: new Counter($("#mLoss"), (value) => fixed(value, 5), 0.2),
+        steps: new Counter($("#mSteps"), (value) => nf0.format(Math.round(value)), 0.1),
+        epoch: new Counter($("#mEpoch"), (value) => String(Math.round(value)), 0.2),
+        data: new Counter($("#mData"), (value) => value.toFixed(2), 0.12),
+      };
+
+      const gauges = {
+        cpu: new Gauge($("#gaugeCpu"), 0),
+        mem: new Gauge($("#gaugeMem"), 0),
+        gpuUtil: new Gauge($("#gaugeGpuUtil"), 0),
+        gpuMem: new Gauge($("#gaugeGpuMem"), 0),
+      };
+
+      const lossChart = new LineChart($("#lossChart"), {
+        colors: ["#e8a34a", "#e2603f"],
+        fillTop: "rgba(232, 163, 74, 0.26)",
+        fillBottom: "rgba(232, 163, 74, 0)",
+        glow: "rgba(232, 163, 74, 0.55)",
+        showLastValue: true,
+        xTitle: "步数",
+        yTitle: "损失",
+        xFormat: (value) => compactNumber(value),
+        yFormat: (value, span, rows) => {
+          const step = Math.abs(span) / Math.max(1, rows || 4);
+          if (!Number.isFinite(step) || step <= 0) return fixed(value, 3);
+          // Show about two significant digits in the gridline step.
+          const digits = clamp(Math.ceil(-Math.log10(step)) + 1, 0, 7);
+          return fixed(value, digits);
+        },
+        valueFormat: (value) => fixed(value, 5),
+      });
+
+      const rateChart = new LineChart($("#rateChart"), {
+        colors: ["rgba(99, 214, 201, 0.45)", "#7fe7db"],
+        fillTop: "rgba(99, 214, 201, 0.2)",
+        fillBottom: "rgba(99, 214, 201, 0)",
+        glow: "rgba(99, 214, 201, 0.45)",
+        lineCore: "rgba(201, 255, 248, 0.55)",
+        point: "#b6fff6",
+        zeroBase: true,
+        rows: 3,
+        xTitle: "时间",
+        yTitle: "局面 / 分钟",
+        xFormat: (value) => clockShort(value),
+        yFormat: (value, span, rows) => {
+          const step = Math.abs(span) / Math.max(1, rows || 3);
+          if (!Number.isFinite(step) || step <= 0) return "0";
+          if (step < 0.1) return value.toFixed(2);
+          if (step < 1) return value.toFixed(1);
+          return compactNumber(value);
+        },
+      });
+
+      const animators = [
+        ...Object.values(counters),
+        ...Object.values(gauges),
+        lossChart,
+        rateChart,
+      ];
+
+      const state = {
+        follow: true,
+        logSignature: "",
+        rateSamples: [],
+        eloSignature: "",
+        ckptSignature: "",
+        lastStatus: null,
+      };
+
+      const MAX_RATE_SAMPLES = 120;
+
+      /* ------------------------------------------------------------ */
+      /* renderers                                                     */
+      /* ------------------------------------------------------------ */
+
+      function setFoot(id, text) {
+        const element = document.getElementById(id);
+        if (element && element.textContent !== text) element.textContent = text;
+      }
+
+      function updateStatusPill(status) {
+        let mode = "idle";
+        let label = "空闲";
+        const hasData = (status.dataBytes || 0) > 0
+          || (status.steps || 0) > 0
+          || (Array.isArray(status.lossHistory) && status.lossHistory.length > 0);
+
+        if (status.running) {
+          mode = "running";
+          label = "数据生成中";
+        } else if (status.trainRunning) {
+          mode = "training";
+          label = "训练中";
+        } else if (hasData) {
+          mode = "stopped";
+          label = "已停止";
+        }
+
+        const className = "pill status-" + mode;
+        if (statusPill.className !== className) statusPill.className = className;
+        if (statusText.textContent !== label) statusText.textContent = label;
+        statusPill.title = [
+          status.lastGenLine ? "gen: " + status.lastGenLine : "",
+          status.lastTrainLine ? "train: " + status.lastTrainLine : "",
+        ].filter(Boolean).join("\n");
+      }
+
+      function updateHero(status) {
+        counters.positions.set(status.positions || 0);
+        counters.rate.set(status.genRatePerMin || 0);
+        const history = Array.isArray(status.lossHistory) ? status.lossHistory : [];
+        const lastLoss = history.length ? Number(history[history.length - 1].loss) : 0;
+        counters.loss.set(Number.isFinite(lastLoss) ? lastLoss : 0);
+        counters.steps.set(status.steps || 0);
+        counters.epoch.set(status.epoch || 0);
+        counters.data.set((status.dataBytes || 0) / 1e9);
+
+        setFoot("mPositionsFoot", (status.shards || 0) + " 个分片 · 120 B/条");
+        setFoot("mRateFoot", "近两次进度差推算");
+        setFoot("mLossFoot", history.length ? "共 " + history.length + " 条记录" : "等待训练数据");
+        setFoot("mStepsFoot", "latest step");
+        setFoot("mEpochFoot", "epoch");
+        setFoot("mDataFoot", humanSize(status.dataBytes || 0) + " 原始数据");
+      }
+
+      function updateCpu(cpu, cloud) {
+        const data = cpu || {};
+        const cluster = cloud || {};
+        const cores = Math.max(1, Number(data.cores) || 1);
+        const load1 = Number(data.load1) || 0;
+        const load5 = Number(data.load5) || 0;
+        const memPct = clamp(Number(data.memUsedPct) || 0, 0, 100);
+
+        const percent1 = clamp((load1 / cores) * 100, 0, 100);
+        const percent5 = clamp((load5 / cores) * 100, 0, 100);
+        $("#loadBar1").style.width = percent1.toFixed(1) + "%";
+        $("#loadBar5").style.width = percent5.toFixed(1) + "%";
+        $("#loadVal1").textContent = load1.toFixed(2);
+        $("#loadVal5").textContent = load5.toFixed(2);
+
+        gauges.cpu.set(percent1);
+        gauges.mem.set(memPct);
+
+        $("#cpuCores").textContent = cores + " 核 · 1m " + load1.toFixed(2);
+
+        // Cluster block: the real worker lives on a 64-core node, so show it
+        // alongside instead of letting the laptop numbers look like the truth.
+        // Which machine these numbers describe.
+        const line = $("#clusterLine");
+        if (line) {
+          if (data.remote) {
+            const node = cluster.node || "集群节点";
+            line.hidden = false;
+            $("#clusterLabel").textContent = "云端节点 " + node;
+            $("#clusterState").textContent =
+              cluster.state === "R"
+                ? "作业运行中"
+                : cluster.state
+                  ? "作业 " + cluster.state
+                  : "未知";
+            $("#clusterState").classList.toggle("is-running", cluster.state === "R");
+          } else {
+            line.hidden = false;
+            $("#clusterLabel").textContent = "本机";
+            $("#clusterState").textContent = "无云端任务";
+          }
+        }
+        $("#cpuMemText").textContent = "内存占用 " + memPct.toFixed(0) + "%";
+        const note = $("#cpuNote");
+        const label = "load " + load1.toFixed(2) + " / " + load5.toFixed(2);
+        if (note.textContent !== label) note.textContent = label;
+      }
+
+      function updateGpu(gpu) {
+        const empty = $("#gpuEmpty");
+        const live = $("#gpuLive");
+        if (!gpu) {
+          empty.classList.remove("hidden");
+          live.classList.add("hidden");
+          const note = $("#gpuNote");
+          if (note.textContent !== "未检测到 GPU") note.textContent = "未检测到 GPU";
+          return;
+        }
+
+        empty.classList.add("hidden");
+        live.classList.remove("hidden");
+        const nameElement = $("#gpuName");
+        if (nameElement.textContent !== (gpu.name || "GPU")) {
+          nameElement.textContent = gpu.name || "GPU";
+          nameElement.title = gpu.name || "GPU";
+        }
+        gauges.gpuUtil.set(gpu.utilPct || 0);
+        gauges.gpuMem.set(gpu.memUsedPct || 0);
+        $("#gpuTemp").textContent = Number.isFinite(gpu.tempC) ? Math.round(gpu.tempC) + " °C" : "—";
+        $("#gpuPower").textContent = Number.isFinite(gpu.powerW) ? Number(gpu.powerW).toFixed(1) + " W" : "—";
+        const note = $("#gpuNote");
+        const label = "实时";
+        if (note.textContent !== label) note.textContent = label;
+      }
+
+      function updateCharts(status) {
+        const history = Array.isArray(status.lossHistory) ? status.lossHistory : [];
+        lossChart.setData(history.map((point) => ({
+          x: Number(point.step),
+          y: Number(point.loss),
+        })));
+        lossEmpty.classList.toggle("hidden", history.length > 0);
+        setFoot("lossNote", history.length
+          ? "最近 " + history.length + " 步 · 实时"
+          : "最近 300 步 · 实时");
+
+        state.rateSamples.push({
+          t: Number(status.ts) || Date.now(),
+          rate: Number(status.genRatePerMin) || 0,
+        });
+        if (state.rateSamples.length > MAX_RATE_SAMPLES) {
+          state.rateSamples.splice(0, state.rateSamples.length - MAX_RATE_SAMPLES);
+        }
+        rateChart.setData(state.rateSamples.map((sample) => ({
+          x: sample.t,
+          y: sample.rate,
+        })));
+        rateEmpty.classList.toggle("hidden", state.rateSamples.length > 1);
+      }
+
+      function logSignature(logs) {
+        return logs.map((entry) => entry.stream + "\u0000" + entry.line).join("\u0001");
+      }
+
+      function updateLogs(logs) {
+        const list = Array.isArray(logs) ? logs : [];
+        const signature = logSignature(list);
+        if (signature === state.logSignature) return;
+        state.logSignature = signature;
+
+        if (!list.length) {
+          const placeholder = document.createElement("div");
+          placeholder.className = "log-line log-placeholder";
+          const tag = document.createElement("span");
+          tag.className = "log-tag";
+          tag.textContent = "SYS";
+          const text = document.createElement("span");
+          text.textContent = "等待日志输出…";
+          placeholder.append(tag, text);
+          logBody.replaceChildren(placeholder);
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const entry of list) {
+          const line = String(entry.line == null ? "" : entry.line);
+          const bad = /error|fail|exception|traceback|nan\b/i.test(line);
+          const row = document.createElement("div");
+          row.className = "log-line "
+            + (bad ? "log-error" : entry.stream === "gen" ? "log-gen" : "log-train");
+          const tag = document.createElement("span");
+          tag.className = "log-tag";
+          tag.textContent = entry.stream === "gen" ? "GEN" : "TRN";
+          const text = document.createElement("span");
+          text.className = "log-text";
+          text.textContent = line;
+          row.append(tag, text);
+          fragment.append(row);
+        }
+        logBody.replaceChildren(fragment);
+        if (state.follow) logBody.scrollTop = logBody.scrollHeight;
+      }
+
+      function setFollow(enabled) {
+        state.follow = enabled;
+        followBtn.classList.toggle("active", enabled);
+        followBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
+        followText.textContent = enabled ? "跟随" : "已暂停";
+        if (enabled) logBody.scrollTop = logBody.scrollHeight;
+      }
+
+      function updateElo(list) {
+        const items = Array.isArray(list) ? list.slice(-12) : [];
+        const signature = items.map((item) => [
+          item.label, item.elo, item.note, item.mtime,
+        ].join("|")).join("\n");
+        if (signature === state.eloSignature) return;
+        state.eloSignature = signature;
+
+        const container = $("#eloList");
+        if (!items.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty-note";
+          empty.textContent = "暂无对局数据";
+          container.replaceChildren(empty);
+          $("#eloNote").textContent = "ELO 历史";
+          return;
+        }
+
+        const values = items.map((item) => Number(item.elo)).filter(Number.isFinite);
+        const high = Math.max(...values, 0);
+        const low = Math.min(...values, 0);
+        const span = high - low || 1;
+        const baseline = (0 - low) / span;
+
+        const fragment = document.createDocumentFragment();
+        for (const item of items) {
+          const value = Number(item.elo);
+          const position = (value - low) / span;
+          let left;
+          let width;
+          if (value >= 0) {
+            left = baseline * 100;
+            width = Math.max(1.6, (position - baseline) * 100);
+          } else {
+            left = position * 100;
+            width = Math.max(1.6, (baseline - position) * 100);
+          }
+
+          const row = document.createElement("div");
+          row.className = "elo-item" + (value < 0 ? " neg" : "");
+          row.title = "记录时间：" + relativeTime(item.mtime);
+
+          const meta = document.createElement("div");
+          meta.className = "elo-meta";
+
+          const label = document.createElement("span");
+          label.className = "elo-label";
+          label.textContent = item.label || "对局";
+          label.title = item.label || "对局";
+
+          const note = document.createElement("span");
+          note.className = "elo-note";
+          note.textContent = item.note || relativeTime(item.mtime);
+
+          const amount = document.createElement("span");
+          amount.className = "elo-value";
+          amount.textContent = formatElo(value);
+
+          meta.append(label, note, amount);
+
+          const track = document.createElement("div");
+          track.className = "elo-track";
+          const fill = document.createElement("div");
+          fill.className = "elo-fill";
+          fill.style.left = clamp(left, 0, 100).toFixed(2) + "%";
+          fill.style.width = clamp(width, 0, 100 - clamp(left, 0, 100)).toFixed(2) + "%";
+          track.append(fill);
+
+          row.append(meta, track);
+          fragment.append(row);
+        }
+        container.replaceChildren(fragment);
+        $("#eloNote").textContent = items.length + " 条对局记录";
+      }
+
+      function updateCheckpoints(checkpoints) {
+        const list = Array.isArray(checkpoints) ? checkpoints : [];
+        const signature = list.map((item) => [item.name, item.size, item.mtime].join("|")).join("\n");
+        if (signature === state.ckptSignature) return;
+        state.ckptSignature = signature;
+
+        const body = $("#ckptBody");
+        const count = $("#ckptCount");
+        if (count.textContent !== list.length + " 个") count.textContent = list.length + " 个";
+
+        if (!list.length) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.className = "name";
+          cell.colSpan = 3;
+          const empty = document.createElement("div");
+          empty.className = "empty-note";
+          empty.textContent = "暂无权重文件";
+          cell.append(empty);
+          row.append(cell);
+          body.replaceChildren(row);
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const item of list) {
+          const row = document.createElement("tr");
+
+          const name = document.createElement("td");
+          name.className = "name";
+          name.textContent = item.name;
+          name.title = item.name;
+
+          const size = document.createElement("td");
+          size.className = "num";
+          size.textContent = humanSize(item.size);
+
+          const time = document.createElement("td");
+          time.className = "time";
+          time.textContent = relativeTime(item.mtime);
+          time.title = new Date(Number(item.mtime) || Date.now()).toLocaleString("zh-CN");
+
+          row.append(name, size, time);
+          fragment.append(row);
+        }
+        body.replaceChildren(fragment);
+      }
+
+      function updateFooter(status) {
+        updatedAt.textContent = "更新于 " + clock(status.ts) + " · SSE 1.5s";
+      }
+
+      function applyStatus(status) {
+        if (!status || typeof status !== "object") return;
+        state.lastStatus = status;
+
+        updateStatusPill(status);
+        updateHero(status);
+        updateCpu(status.cpu, status.cloud);
+        updateGpu(status.gpu);
+        updateCharts(status);
+        updateLogs(status.logs);
+        updateElo(status.eloHistory);
+        updateCheckpoints(status.checkpoints);
+        updateFooter(status);
+        kick();
+      }
+
+      /* ------------------------------------------------------------ */
+      /* animation loop                                                */
+      /* ------------------------------------------------------------ */
+
+      let rafId = null;
+      let lastAdvance = 0;
+      let animating = false;
+
+      function advanceAll() {
+        lastAdvance = Date.now();
+        let active = false;
+        for (const animator of animators) {
+          if (animator.tick()) active = true;
+        }
+        animating = active;
+        return active;
+      }
+
+      function frame() {
+        rafId = null;
+        if (advanceAll()) kick();
+      }
+
+      function kick() {
+        animating = true;
+        if (reduced.matches) {
+          advanceAll();
+          return;
+        }
+        if (rafId == null) rafId = requestAnimationFrame(frame);
+      }
+
+      // requestAnimationFrame is paused in background tabs and some embedded
+      // webviews; a low-frequency watchdog keeps tweens converging there too.
+      setInterval(() => {
+        if (!animating || Date.now() - lastAdvance < 220) return;
+        advanceAll();
+        if (animating && rafId == null) rafId = requestAnimationFrame(frame);
+      }, 260);
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && animating) kick();
+      });
+
+      /* ------------------------------------------------------------ */
+      /* controls & transport                                          */
+      /* ------------------------------------------------------------ */
+
+      followBtn.addEventListener("click", () => {
+        setFollow(!state.follow);
+      });
+
+      logBody.addEventListener("scroll", () => {
+        if (!state.follow) return;
+        const distance = logBody.scrollHeight - logBody.scrollTop - logBody.clientHeight;
+        if (distance > 14) setFollow(false);
+      }, { passive: true });
+
+      function setConnected(connected) {
+        footer.classList.toggle("offline", !connected);
+        connText.textContent = connected ? "实时连接" : "连接中断 · 正在重连";
+      }
+
+      let source = null;
+
+      function connect() {
+        try {
+          source = new EventSource("/api/train/stream");
+        } catch {
+          setConnected(false);
+          return;
+        }
+        source.onopen = () => setConnected(true);
+        source.onmessage = (event) => {
+          try {
+            applyStatus(JSON.parse(event.data));
+          } catch {
+            // Ignore a malformed frame; the next one will arrive shortly.
+          }
+        };
+        source.onerror = () => setConnected(false);
+      }
+
+      fetch("/api/train/status", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (data) applyStatus(data);
+        })
+        .catch(() => {});
+
+      connect();
+      kick();
+    })();
+  </script>
+</body>
+</html>
