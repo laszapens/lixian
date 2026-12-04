@@ -2,9 +2,10 @@
 CXX ?= g++
 CC ?= gcc
 CPPFLAGS ?=
-CXXFLAGS ?= -std=c++20 -O3 -march=native -DNDEBUG -Wall -Wextra -Wno-unused-parameter
-CFLAGS ?= -std=c11 -O3 -march=native -DNDEBUG -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
-LDFLAGS ?= -pthread
+ARCHFLAGS ?= -march=x86-64 -mavx2 -mfma -mpopcnt -mbmi
+CXXFLAGS ?= -std=c++20 -O3 $(ARCHFLAGS) -flto=auto -DNDEBUG -Wall -Wextra -Wno-unused-parameter
+CFLAGS ?= -std=c11 -O3 $(ARCHFLAGS) -DNDEBUG -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
+LDLIBS ?= -pthread
 BUILD_DIR ?= build
 ENGINE ?= lixian
 FATHOM_INC = -Isrc/third_party/fathom
@@ -19,14 +20,14 @@ TEST_OBJ = $(filter-out $(BUILD_DIR)/uci.o $(BUILD_DIR)/book.o,$(ENGINE_OBJ))
 all: $(ENGINE)
 
 $(ENGINE): $(ENGINE_OBJ)
-	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDLIBS)
 
 perft: $(CORE_OBJ) $(BUILD_DIR)/perft.o
-	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDLIBS)
 
 $(BUILD_DIR)/build-flags: FORCE
 	@mkdir -p $(BUILD_DIR)
-	@printf '%s\n' '$(CXX) $(CC) $(CPPFLAGS) $(CXXFLAGS) $(CFLAGS) $(LDFLAGS)' > $@.tmp
+	@printf '%s\n' '$(CXX) $(CC) $(CPPFLAGS) $(CXXFLAGS) $(CFLAGS) $(LDLIBS)' > $@.tmp
 	@cmp -s $@ $@.tmp || cp $@.tmp $@
 	@rm -f $@.tmp
 
@@ -42,35 +43,30 @@ $(BUILD_DIR)/%.o: tests/%.cpp $(BUILD_DIR)/build-flags
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP $(FATHOM_INC) -Isrc -c -o $@ $<
 
-trainer: $(BUILD_DIR)/trainer
-$(BUILD_DIR)/trainer: tools/nnue/trainer.cpp $(BUILD_DIR)/build-flags
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fopenmp -o $@ $<
+trainer-v3: $(BUILD_DIR)/trainer-v3
+$(BUILD_DIR)/trainer-v3: tools/nnue/trainer_v3.cpp $(BUILD_DIR)/build-flags
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fopenmp -o $@ $< $(LDLIBS)
 
-$(BUILD_DIR)/trainer-gradient: tests/trainer_gradient.cpp tools/nnue/trainer.cpp $(BUILD_DIR)/build-flags
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fopenmp -o $@ $<
+datagen-v2: $(BUILD_DIR)/datagen-v2
+$(BUILD_DIR)/datagen-v2: tools/nnue/datagen_v2.cpp $(TEST_OBJ)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ $^ $(LDLIBS)
 
-$(BUILD_DIR)/trainer-inference: tests/trainer_inference.cpp tools/nnue/trainer.cpp $(CORE_OBJ) $(BUILD_DIR)/eval.o $(BUILD_DIR)/nnue.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fopenmp -o $@ $< $(CORE_OBJ) $(BUILD_DIR)/eval.o $(BUILD_DIR)/nnue.o $(LDFLAGS)
+verify-quant: $(BUILD_DIR)/verify-quant
+$(BUILD_DIR)/verify-quant: tools/nnue/verify_quant_gate.cpp $(CORE_OBJ) $(BUILD_DIR)/eval.o $(BUILD_DIR)/nnue.o
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ $^ $(LDLIBS)
 
-$(BUILD_DIR)/research-regressions: tests/research_regressions.cpp $(TEST_OBJ)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ $^ $(LDFLAGS)
+$(BUILD_DIR)/v2-tests: tests/v2_tests.cpp $(TEST_OBJ)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ $^ $(LDLIBS)
 
-$(BUILD_DIR)/network-loading: tests/network_loading.cpp $(CORE_OBJ) $(BUILD_DIR)/eval.o $(BUILD_DIR)/nnue.o
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Isrc -o $@ $^ $(LDFLAGS)
-
-check: perft $(BUILD_DIR)/trainer-gradient $(BUILD_DIR)/trainer-inference $(BUILD_DIR)/research-regressions $(BUILD_DIR)/network-loading
+check: perft $(BUILD_DIR)/v2-tests
 	./perft
-	./$(BUILD_DIR)/trainer-gradient
-	./$(BUILD_DIR)/trainer-inference $(BUILD_DIR)/test-network.bin
-	./$(BUILD_DIR)/research-regressions $(BUILD_DIR)/test-network.bin
-	./$(BUILD_DIR)/network-loading $(BUILD_DIR)/test-network.bin $(BUILD_DIR)/invalid-network.bin
-	@rm -f $(BUILD_DIR)/test-network.bin
+	./$(BUILD_DIR)/v2-tests
 
 debug:
-	$(MAKE) BUILD_DIR=build-debug ENGINE=lixian-debug CXXFLAGS='-std=c++20 -O1 -g -march=native -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined' CFLAGS='-std=c11 -O1 -g -fsanitize=address,undefined' LDFLAGS='-pthread -fsanitize=address,undefined'
+	$(MAKE) BUILD_DIR=build-debug ENGINE=lixian-debug CXXFLAGS='-std=c++20 -O1 -g $(ARCHFLAGS) -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined' CFLAGS='-std=c11 -O1 -g -fsanitize=address,undefined' LDLIBS='-pthread -fsanitize=address,undefined'
 
 clean:
 	rm -rf $(BUILD_DIR) $(ENGINE) perft
 
 -include $(ENGINE_OBJ:.o=.d) $(BUILD_DIR)/perft.d
-.PHONY: all perft trainer check clean debug FORCE
+.PHONY: all perft trainer-v3 datagen-v2 verify-quant check clean debug FORCE

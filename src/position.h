@@ -3,9 +3,8 @@
 
 #include "bitboard.h"
 #include "types.h"
-#include <string>
-#include <vector>
 #include <ostream>
+#include <string>
 
 namespace Zobrist {
 extern uint64_t psq[PIECE_NB][64];
@@ -15,8 +14,12 @@ extern uint64_t epFile[8];
 void init();
 }  // namespace Zobrist
 
+constexpr int MAX_GAME_PLY = 1024;
+
 struct Undo {
     uint64_t key = 0;
+    uint64_t pawnKey = 0;
+    uint64_t nonPawnKey[COLOR_NB] = {0, 0};
     int castling = 0;
     Square ep = NO_SQ;
     int halfmove = 0;
@@ -37,8 +40,13 @@ public:
     int halfmove = 0;
     int fullmove = 1;
     uint64_t key = 0;
+    uint64_t pawnKey = 0;
+    uint64_t nonPawnKey[COLOR_NB] = {0, 0};
     Square kingSq[COLOR_NB] = {NO_SQ, NO_SQ};
-    std::vector<uint64_t> repKeys;
+
+    // Fixed inline repetition stack: zero heap allocations during search!
+    uint64_t keyHistory[MAX_GAME_PLY] = {};
+    int historyPly = 0;
 
     Position();
 
@@ -76,14 +84,24 @@ public:
     void unmakeMove(Move m, const Undo& u);
     void makeNullMove(Undo& u);
     void unmakeNullMove(const Undo& u);
+    bool isPseudoLegal(Move m) const;
     bool moveIsLegal(Move m) const;
     Move uciToMove(const std::string& text) const;
 
+    // Repetition and draw detection:
+    //   isRepetition(searchPly): 2-fold inside search tree, 3-fold across game history.
+    //   isRepetition():          search-compatible 2-fold check (kept for tests).
+    //   isThreefold():           strict 3-fold game termination check.
+    bool isRepetition(int searchPly) const;
     bool isRepetition() const;
+    bool isThreefold() const;
+    bool isDraw(int searchPly) const;
     bool isDraw() const;
     bool isInsufficientMaterial() const;
     bool hasNonPawnMaterial(Color c) const;
     int nonPawnMaterial(Color c) const;
+    int simpleMaterial(Color c) const;
+    int gamePhase() const;
 
     bool seeGE(Move m, int threshold) const;
     void print(std::ostream& os) const;
@@ -93,4 +111,5 @@ private:
     void removePiece(Square s, Piece p);
     void movePiece(Square from, Square to, Piece p);
     uint64_t computeKey() const;
+    void computeSubKeys();
 };

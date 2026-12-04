@@ -1,40 +1,20 @@
 #include "bitboard.h"
 
-#include <vector>
 #include <cstring>
-#include <cstdio>
-
-#if defined(__BMI2__)
-#include <immintrin.h>
-#endif
+#include <vector>
 
 Bitboard PawnAttacks[2][64];
 Bitboard KnightAttacks[64];
 Bitboard KingAttacks[64];
+Bitboard BetweenBB[64][64];
+Bitboard LineBB[64][64];
+
+SliderEntry g_rookInit[64];
+SliderEntry g_bishopInit[64];
+Bitboard g_rookTable[102400];
+Bitboard g_bishopTable[5248];
 
 namespace {
-
-Bitboard g_between[64][64];
-Bitboard g_line[64][64];
-
-struct SliderInit {
-    Bitboard mask;
-    int offset;
-    Bitboard magic;
-    int shift;
-};
-
-#if defined(__BMI2__)
-SliderInit g_rookInit[64];
-SliderInit g_bishopInit[64];
-std::vector<Bitboard> g_rookTable;
-std::vector<Bitboard> g_bishopTable;
-#else
-SliderInit g_rookInit[64];
-SliderInit g_bishopInit[64];
-std::vector<Bitboard> g_rookTable;
-std::vector<Bitboard> g_bishopTable;
-#endif
 
 constexpr int ROOK_DIRS[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 constexpr int BISHOP_DIRS[4][2] = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
@@ -82,35 +62,34 @@ Bitboard relevantMask(Square sq, const int dirs[4][2]) {
 }
 
 void initSliders() {
-    g_rookTable.clear();
-    g_bishopTable.clear();
-    g_rookTable.reserve(102400 + 64);
-    g_bishopTable.reserve(5248 + 64);
+    int rookOffset = 0;
+    int bishopOffset = 0;
 
-#if defined(__BMI2__)
+#if defined(LIXIAN_USE_PEXT) && defined(__BMI2__)
     for (int s = 0; s < 64; ++s) {
         const Square sq = Square(s);
         const Bitboard rmask = relevantMask(sq, ROOK_DIRS);
         const Bitboard bmask = relevantMask(sq, BISHOP_DIRS);
+
         g_rookInit[s].mask = rmask;
-        g_rookInit[s].offset = int(g_rookTable.size());
-        g_rookTable.resize(g_rookTable.size() + (size_t(1) << popcount(rmask)));
+        g_rookInit[s].offset = rookOffset;
         Bitboard sub = 0;
         do {
-            g_rookTable[g_rookInit[s].offset + int(_pext_u64(sub, rmask))] =
+            g_rookTable[rookOffset + int(_pext_u64(sub, rmask))] =
                 slowSliderAttacks(sq, sub, ROOK_DIRS);
             sub = (sub - rmask) & rmask;
         } while (sub);
+        rookOffset += (1 << popcount(rmask));
 
         g_bishopInit[s].mask = bmask;
-        g_bishopInit[s].offset = int(g_bishopTable.size());
-        g_bishopTable.resize(g_bishopTable.size() + (size_t(1) << popcount(bmask)));
+        g_bishopInit[s].offset = bishopOffset;
         sub = 0;
         do {
-            g_bishopTable[g_bishopInit[s].offset + int(_pext_u64(sub, bmask))] =
+            g_bishopTable[bishopOffset + int(_pext_u64(sub, bmask))] =
                 slowSliderAttacks(sq, sub, BISHOP_DIRS);
             sub = (sub - bmask) & bmask;
         } while (sub);
+        bishopOffset += (1 << popcount(bmask));
     }
 #else
     uint64_t rng = 0x123456789ABCDEFULL;
@@ -119,8 +98,8 @@ void initSliders() {
         const Bitboard rmask = relevantMask(sq, ROOK_DIRS);
         const Bitboard bmask = relevantMask(sq, BISHOP_DIRS);
 
-        auto build = [&](Bitboard mask, const int dirs[4][2], SliderInit& entry,
-                         std::vector<Bitboard>& table) {
+        auto build = [&](Bitboard mask, const int dirs[4][2], SliderEntry& entry,
+                         Bitboard* table, int& offset) {
             const int bits = popcount(mask);
             const int size = 1 << bits;
             std::vector<Bitboard> occs(size), refs(size);
@@ -137,7 +116,6 @@ void initSliders() {
             std::vector<Bitboard> mapped(size, 0);
             int epoch = 0;
             while (true) {
-                // Sparse random candidate.
                 const Bitboard magic = splitmix64(rng) & splitmix64(rng) & splitmix64(rng);
                 if (popcount((mask * magic) >> 56) < 6) continue;
                 ++epoch;
@@ -157,41 +135,21 @@ void initSliders() {
                 entry.mask = mask;
                 entry.magic = magic;
                 entry.shift = 64 - bits;
-                entry.offset = int(table.size());
-                table.resize(table.size() + size);
+                entry.offset = offset;
                 for (int j = 0; j < size; ++j)
-                    table[entry.offset + int((occs[j] * magic) >> entry.shift)] = refs[j];
+                    table[offset + int((occs[j] * magic) >> entry.shift)] = refs[j];
+                offset += size;
                 return;
             }
         };
 
-        g_rookInit[s].offset = int(g_rookTable.size());
-        build(rmask, ROOK_DIRS, g_rookInit[s], g_rookTable);
-        g_bishopInit[s].offset = int(g_bishopTable.size());
-        build(bmask, BISHOP_DIRS, g_bishopInit[s], g_bishopTable);
+        build(rmask, ROOK_DIRS, g_rookInit[s], g_rookTable, rookOffset);
+        build(bmask, BISHOP_DIRS, g_bishopInit[s], g_bishopTable, bishopOffset);
     }
 #endif
 }
 
 }  // namespace
-
-Bitboard bishopAttacks(Square sq, Bitboard occupied) {
-#if defined(__BMI2__)
-    return g_bishopTable[g_bishopInit[sq].offset + int(_pext_u64(occupied, g_bishopInit[sq].mask))];
-#else
-    const SliderInit& e = g_bishopInit[sq];
-    return g_bishopTable[e.offset + int(((occupied & e.mask) * e.magic) >> e.shift)];
-#endif
-}
-
-Bitboard rookAttacks(Square sq, Bitboard occupied) {
-#if defined(__BMI2__)
-    return g_rookTable[g_rookInit[sq].offset + int(_pext_u64(occupied, g_rookInit[sq].mask))];
-#else
-    const SliderInit& e = g_rookInit[sq];
-    return g_rookTable[e.offset + int(((occupied & e.mask) * e.magic) >> e.shift)];
-#endif
-}
 
 Bitboard rayAttacks(Square sq, int dir, Bitboard occupied) {
     int df = 0, dr = 0;
@@ -218,16 +176,11 @@ Bitboard rayAttacks(Square sq, int dir, Bitboard occupied) {
     return att;
 }
 
-Bitboard betweenBB(Square a, Square b) {
-    return g_between[a][b];
-}
-
-Bitboard lineBB(Square a, Square b) {
-    return g_line[a][b];
-}
-
 void initBitboards() {
-    // Pawn, knight and king attacks.
+    static bool initialized = false;
+    if (initialized) return;
+    initialized = true;
+
     for (int s = 0; s < 64; ++s) {
         const Square sq = Square(s);
         const int f = fileOf(sq), r = rankOf(sq);
@@ -265,8 +218,8 @@ void initBitboards() {
 
     for (int a = 0; a < 64; ++a) {
         for (int b = 0; b < 64; ++b) {
-            g_between[a][b] = 0;
-            g_line[a][b] = 0;
+            BetweenBB[a][b] = 0;
+            LineBB[a][b] = 0;
             if (a == b) continue;
             const Square sa = Square(a), sb = Square(b);
             const Bitboard ratt = rookAttacks(sa, 0);
@@ -279,8 +232,8 @@ void initBitboards() {
             } else {
                 continue;
             }
-            g_line[a][b] = line | squareBB(sa) | squareBB(sb);
-            g_between[a][b] = line & ~squareBB(sa) & ~squareBB(sb);
+            LineBB[a][b] = line | squareBB(sa) | squareBB(sb);
+            BetweenBB[a][b] = line & ~squareBB(sa) & ~squareBB(sb);
         }
     }
 }

@@ -2,6 +2,11 @@
 #pragma once
 
 #include "types.h"
+#include <bit>
+
+#if defined(LIXIAN_USE_PEXT) && defined(__BMI2__)
+#include <immintrin.h>
+#endif
 
 namespace BB {
 constexpr Bitboard EMPTY = 0ULL;
@@ -28,9 +33,9 @@ constexpr Bitboard LIGHT_SQUARES = ~DARK_SQUARES;
 
 constexpr Bitboard squareBB(Square s) { return 1ULL << s; }
 
-inline int popcount(Bitboard b) { return __builtin_popcountll(b); }
-inline Square lsb(Bitboard b) { return Square(__builtin_ctzll(b)); }
-inline Square msb(Bitboard b) { return Square(63 - __builtin_clzll(b)); }
+inline int popcount(Bitboard b) { return std::popcount(b); }
+inline Square lsb(Bitboard b) { return Square(std::countr_zero(b)); }
+inline Square msb(Bitboard b) { return Square(63 - std::countl_zero(b)); }
 inline Square popLsb(Bitboard& b) {
     Square s = lsb(b);
     b &= b - 1;
@@ -42,23 +47,51 @@ inline bool moreThanOne(Bitboard b) { return (b & (b - 1)) != 0; }
 extern Bitboard PawnAttacks[2][64];
 extern Bitboard KnightAttacks[64];
 extern Bitboard KingAttacks[64];
+extern Bitboard BetweenBB[64][64];
+extern Bitboard LineBB[64][64];
 
-// Slider attacks.  On BMI2 hardware we use PEXT lookup tables; otherwise
-// a classic magic-bitboard implementation is used.
-Bitboard bishopAttacks(Square sq, Bitboard occupied);
-Bitboard rookAttacks(Square sq, Bitboard occupied);
+struct SliderEntry {
+    Bitboard mask;
+    Bitboard magic;
+    int offset;
+    int shift;
+};
+
+extern SliderEntry g_rookInit[64];
+extern SliderEntry g_bishopInit[64];
+extern Bitboard g_rookTable[102400];
+extern Bitboard g_bishopTable[5248];
+
+// Inline slider attacks: Magic Bitboards by default (fast 3-cycle multiply on Zen1/Hygon & all x86),
+// opt-in PEXT via -DLIXIAN_USE_PEXT on Zen3+/Intel Haswell+ hardware.
+inline Bitboard bishopAttacks(Square sq, Bitboard occupied) {
+    const SliderEntry& e = g_bishopInit[sq];
+#if defined(LIXIAN_USE_PEXT) && defined(__BMI2__)
+    return g_bishopTable[e.offset + int(_pext_u64(occupied, e.mask))];
+#else
+    return g_bishopTable[e.offset + int(((occupied & e.mask) * e.magic) >> e.shift)];
+#endif
+}
+
+inline Bitboard rookAttacks(Square sq, Bitboard occupied) {
+    const SliderEntry& e = g_rookInit[sq];
+#if defined(LIXIAN_USE_PEXT) && defined(__BMI2__)
+    return g_rookTable[e.offset + int(_pext_u64(occupied, e.mask))];
+#else
+    return g_rookTable[e.offset + int(((occupied & e.mask) * e.magic) >> e.shift)];
+#endif
+}
+
 inline Bitboard queenAttacks(Square sq, Bitboard occupied) {
     return bishopAttacks(sq, occupied) | rookAttacks(sq, occupied);
 }
 
-// A ray attack ignoring blockers, used by evaluation.
-Bitboard rayAttacks(Square sq, int dir, Bitboard occupied);
-Bitboard betweenBB(Square a, Square b);
-Bitboard lineBB(Square a, Square b);
+inline Bitboard betweenBB(Square a, Square b) { return BetweenBB[a][b]; }
+inline Bitboard lineBB(Square a, Square b) { return LineBB[a][b]; }
 
+Bitboard rayAttacks(Square sq, int dir, Bitboard occupied);
 void initBitboards();
 
-// Direction indices for rayAttacks.
 enum Direction : int {
     NORTH = 0, SOUTH, EAST, WEST, NE, NW, SE, SW, DIR_NB
 };

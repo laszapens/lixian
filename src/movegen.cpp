@@ -2,19 +2,22 @@
 
 namespace {
 
+enum GenType { GEN_ALL, GEN_CAPTURES, GEN_QUIETS };
+
 inline void addPawnPromotions(MoveList& ml, Square from, Square to, bool capture) {
     const int base = capture ? PROMO_CAP_N : PROMO_N;
+    ml.add(makeMove(from, to, base + 3));  // queen first for better ordering
     ml.add(makeMove(from, to, base + 0));  // knight
-    ml.add(makeMove(from, to, base + 1));  // bishop
     ml.add(makeMove(from, to, base + 2));  // rook
-    ml.add(makeMove(from, to, base + 3));  // queen
+    ml.add(makeMove(from, to, base + 1));  // bishop
 }
 
 inline void addPawnPromotionQueen(MoveList& ml, Square from, Square to, bool capture) {
     ml.add(makeMove(from, to, (capture ? PROMO_CAP_N : PROMO_N) + 3));
 }
 
-void generatePawnMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
+template <GenType GT>
+void generatePawnMoves(const Position& pos, MoveList& ml) {
     const Color us = Color(pos.side);
     const Color them = Color(us ^ 1);
     const Bitboard pawns = pos.pieces(us, PAWN);
@@ -23,7 +26,7 @@ void generatePawnMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
 
     if (us == WHITE) {
         const Bitboard rank8 = BB::RANK_8;
-        if (!capturesOnly) {
+        if constexpr (GT != GEN_CAPTURES) {
             Bitboard push = (pawns << 8) & empty;
             Bitboard promoPush = push & rank8;
             push &= ~rank8;
@@ -31,9 +34,20 @@ void generatePawnMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
                 const Square to = popLsb(push);
                 ml.add(makeMove(Square(to - 8), to, QUIET));
             }
-            while (promoPush) {
-                const Square to = popLsb(promoPush);
-                addPawnPromotions(ml, Square(to - 8), to, false);
+            if constexpr (GT == GEN_ALL) {
+                while (promoPush) {
+                    const Square to = popLsb(promoPush);
+                    addPawnPromotions(ml, Square(to - 8), to, false);
+                }
+            } else if constexpr (GT == GEN_QUIETS) {
+                // Underpromotions (Q promotion was already generated in GEN_CAPTURES stage)
+                while (promoPush) {
+                    const Square to = popLsb(promoPush);
+                    const Square from = Square(to - 8);
+                    ml.add(makeMove(from, to, PROMO_N));
+                    ml.add(makeMove(from, to, PROMO_R));
+                    ml.add(makeMove(from, to, PROMO_B));
+                }
             }
             Bitboard dbl = ((pawns & BB::RANK_2) << 16) & empty & (empty << 8);
             while (dbl) {
@@ -42,34 +56,36 @@ void generatePawnMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
             }
         }
 
-        Bitboard capL = ((pawns & ~BB::FILE_A) << 7) & enemies;
-        Bitboard capR = ((pawns & ~BB::FILE_H) << 9) & enemies;
-        while (capL) {
-            const Square to = popLsb(capL);
-            const Square from = Square(to - 7);
-            if (to >= 56)
-                addPawnPromotions(ml, from, to, true);
-            else
-                ml.add(makeMove(from, to, CAPTURE));
-        }
-        while (capR) {
-            const Square to = popLsb(capR);
-            const Square from = Square(to - 9);
-            if (to >= 56)
-                addPawnPromotions(ml, from, to, true);
-            else
-                ml.add(makeMove(from, to, CAPTURE));
-        }
-        if (pos.ep != NO_SQ) {
-            Bitboard epAttackers = PawnAttacks[BLACK][pos.ep] & pawns;
-            while (epAttackers) {
-                const Square from = popLsb(epAttackers);
-                ml.add(makeMove(from, pos.ep, EP_CAPTURE));
+        if constexpr (GT != GEN_QUIETS) {
+            Bitboard capL = ((pawns & ~BB::FILE_A) << 7) & enemies;
+            Bitboard capR = ((pawns & ~BB::FILE_H) << 9) & enemies;
+            while (capL) {
+                const Square to = popLsb(capL);
+                const Square from = Square(to - 7);
+                if (to >= 56)
+                    addPawnPromotions(ml, from, to, true);
+                else
+                    ml.add(makeMove(from, to, CAPTURE));
+            }
+            while (capR) {
+                const Square to = popLsb(capR);
+                const Square from = Square(to - 9);
+                if (to >= 56)
+                    addPawnPromotions(ml, from, to, true);
+                else
+                    ml.add(makeMove(from, to, CAPTURE));
+            }
+            if (pos.ep != NO_SQ) {
+                Bitboard epAttackers = PawnAttacks[BLACK][pos.ep] & pawns;
+                while (epAttackers) {
+                    const Square from = popLsb(epAttackers);
+                    ml.add(makeMove(from, pos.ep, EP_CAPTURE));
+                }
             }
         }
     } else {
         const Bitboard rank1 = BB::RANK_1;
-        if (!capturesOnly) {
+        if constexpr (GT != GEN_CAPTURES) {
             Bitboard push = (pawns >> 8) & empty;
             Bitboard promoPush = push & rank1;
             push &= ~rank1;
@@ -77,9 +93,19 @@ void generatePawnMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
                 const Square to = popLsb(push);
                 ml.add(makeMove(Square(to + 8), to, QUIET));
             }
-            while (promoPush) {
-                const Square to = popLsb(promoPush);
-                addPawnPromotions(ml, Square(to + 8), to, false);
+            if constexpr (GT == GEN_ALL) {
+                while (promoPush) {
+                    const Square to = popLsb(promoPush);
+                    addPawnPromotions(ml, Square(to + 8), to, false);
+                }
+            } else if constexpr (GT == GEN_QUIETS) {
+                while (promoPush) {
+                    const Square to = popLsb(promoPush);
+                    const Square from = Square(to + 8);
+                    ml.add(makeMove(from, to, PROMO_N));
+                    ml.add(makeMove(from, to, PROMO_R));
+                    ml.add(makeMove(from, to, PROMO_B));
+                }
             }
             Bitboard dbl = ((pawns & BB::RANK_7) >> 16) & empty & (empty >> 8);
             while (dbl) {
@@ -88,41 +114,44 @@ void generatePawnMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
             }
         }
 
-        Bitboard capL = ((pawns & ~BB::FILE_A) >> 9) & enemies;
-        Bitboard capR = ((pawns & ~BB::FILE_H) >> 7) & enemies;
-        while (capL) {
-            const Square to = popLsb(capL);
-            const Square from = Square(to + 9);
-            if (to <= 7)
-                addPawnPromotions(ml, from, to, true);
-            else
-                ml.add(makeMove(from, to, CAPTURE));
-        }
-        while (capR) {
-            const Square to = popLsb(capR);
-            const Square from = Square(to + 7);
-            if (to <= 7)
-                addPawnPromotions(ml, from, to, true);
-            else
-                ml.add(makeMove(from, to, CAPTURE));
-        }
-        if (pos.ep != NO_SQ) {
-            Bitboard epAttackers = PawnAttacks[WHITE][pos.ep] & pawns;
-            while (epAttackers) {
-                const Square from = popLsb(epAttackers);
-                ml.add(makeMove(from, pos.ep, EP_CAPTURE));
+        if constexpr (GT != GEN_QUIETS) {
+            Bitboard capL = ((pawns & ~BB::FILE_A) >> 9) & enemies;
+            Bitboard capR = ((pawns & ~BB::FILE_H) >> 7) & enemies;
+            while (capL) {
+                const Square to = popLsb(capL);
+                const Square from = Square(to + 9);
+                if (to <= 7)
+                    addPawnPromotions(ml, from, to, true);
+                else
+                    ml.add(makeMove(from, to, CAPTURE));
+            }
+            while (capR) {
+                const Square to = popLsb(capR);
+                const Square from = Square(to + 7);
+                if (to <= 7)
+                    addPawnPromotions(ml, from, to, true);
+                else
+                    ml.add(makeMove(from, to, CAPTURE));
+            }
+            if (pos.ep != NO_SQ) {
+                Bitboard epAttackers = PawnAttacks[WHITE][pos.ep] & pawns;
+                while (epAttackers) {
+                    const Square from = popLsb(epAttackers);
+                    ml.add(makeMove(from, pos.ep, EP_CAPTURE));
+                }
             }
         }
     }
 }
 
-void generatePieceMoves(const Position& pos, MoveList& ml, PieceType pt,
-                        bool capturesOnly) {
+template <GenType GT>
+void generatePieceMoves(const Position& pos, MoveList& ml, PieceType pt) {
     const Color us = Color(pos.side);
     const Color them = Color(us ^ 1);
     const Bitboard own = pos.pieces(us);
     const Bitboard enemies = pos.pieces(them);
-    const Bitboard targets = capturesOnly ? enemies : ~own;
+    const Bitboard targets =
+        (GT == GEN_CAPTURES) ? enemies : ((GT == GEN_QUIETS) ? ~pos.occupied : ~own);
 
     Bitboard pieces = pos.pieces(us, pt);
     while (pieces) {
@@ -138,32 +167,40 @@ void generatePieceMoves(const Position& pos, MoveList& ml, PieceType pt,
         attacks &= targets;
         while (attacks) {
             const Square to = popLsb(attacks);
-            ml.add(makeMove(from, to, (enemies & squareBB(to)) ? CAPTURE : QUIET));
+            if constexpr (GT == GEN_CAPTURES)
+                ml.add(makeMove(from, to, CAPTURE));
+            else if constexpr (GT == GEN_QUIETS)
+                ml.add(makeMove(from, to, QUIET));
+            else
+                ml.add(makeMove(from, to, (enemies & squareBB(to)) ? CAPTURE : QUIET));
         }
     }
 }
 
-void generateKingMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
+template <GenType GT>
+void generateKingMoves(const Position& pos, MoveList& ml) {
     const Color us = Color(pos.side);
     const Color them = Color(us ^ 1);
     const Square from = pos.kingSquare(us);
     const Bitboard own = pos.pieces(us);
     const Bitboard enemies = pos.pieces(them);
-    Bitboard attacks = KingAttacks[from] & (capturesOnly ? enemies : ~own);
+    const Bitboard targets =
+        (GT == GEN_CAPTURES) ? enemies : ((GT == GEN_QUIETS) ? ~pos.occupied : ~own);
+    Bitboard attacks = KingAttacks[from] & targets;
     while (attacks) {
         const Square to = popLsb(attacks);
-        ml.add(makeMove(from, to, (enemies & squareBB(to)) ? CAPTURE : QUIET));
+        if constexpr (GT == GEN_CAPTURES)
+            ml.add(makeMove(from, to, CAPTURE));
+        else if constexpr (GT == GEN_QUIETS)
+            ml.add(makeMove(from, to, QUIET));
+        else
+            ml.add(makeMove(from, to, (enemies & squareBB(to)) ? CAPTURE : QUIET));
     }
 
-    if (capturesOnly) return;
+    if constexpr (GT == GEN_CAPTURES) return;
 
-    // Castling is generated as fully legal: king not in check and path safe.
-    const Square E1 = makeSquare(4, 0), F1 = makeSquare(5, 0), G1 = makeSquare(6, 0);
-    const Square D1 = makeSquare(3, 0), C1 = makeSquare(2, 0), B1 = makeSquare(1, 0);
-    const Square A1 = makeSquare(0, 0), H1 = makeSquare(7, 0);
-    const Square E8 = makeSquare(4, 7), F8 = makeSquare(5, 7), G8 = makeSquare(6, 7);
-    const Square D8 = makeSquare(3, 7), C8 = makeSquare(2, 7), B8 = makeSquare(1, 7);
-    const Square A8 = makeSquare(0, 7), H8 = makeSquare(7, 7);
+    constexpr Square E1 = 4, F1 = 5, G1 = 6, D1 = 3, C1 = 2, B1 = 1, A1 = 0, H1 = 7;
+    constexpr Square E8 = 60, F8 = 61, G8 = 62, D8 = 59, C8 = 58, B8 = 57, A8 = 56, H8 = 63;
 
     if (us == WHITE) {
         if ((pos.castling & 1) && from == E1 &&
@@ -202,24 +239,24 @@ void generateKingMoves(const Position& pos, MoveList& ml, bool capturesOnly) {
 
 void generateAll(const Position& pos, MoveList& ml) {
     ml.clear();
-    generatePawnMoves(pos, ml, false);
-    generatePieceMoves(pos, ml, KNIGHT, false);
-    generatePieceMoves(pos, ml, BISHOP, false);
-    generatePieceMoves(pos, ml, ROOK, false);
-    generatePieceMoves(pos, ml, QUEEN, false);
-    generateKingMoves(pos, ml, false);
+    generatePawnMoves<GEN_ALL>(pos, ml);
+    generatePieceMoves<GEN_ALL>(pos, ml, KNIGHT);
+    generatePieceMoves<GEN_ALL>(pos, ml, BISHOP);
+    generatePieceMoves<GEN_ALL>(pos, ml, ROOK);
+    generatePieceMoves<GEN_ALL>(pos, ml, QUEEN);
+    generateKingMoves<GEN_ALL>(pos, ml);
 }
 
 void generateCaptures(const Position& pos, MoveList& ml) {
     ml.clear();
-    generatePawnMoves(pos, ml, true);
-    generatePieceMoves(pos, ml, KNIGHT, true);
-    generatePieceMoves(pos, ml, BISHOP, true);
-    generatePieceMoves(pos, ml, ROOK, true);
-    generatePieceMoves(pos, ml, QUEEN, true);
-    generateKingMoves(pos, ml, true);
+    generatePawnMoves<GEN_CAPTURES>(pos, ml);
+    generatePieceMoves<GEN_CAPTURES>(pos, ml, KNIGHT);
+    generatePieceMoves<GEN_CAPTURES>(pos, ml, BISHOP);
+    generatePieceMoves<GEN_CAPTURES>(pos, ml, ROOK);
+    generatePieceMoves<GEN_CAPTURES>(pos, ml, QUEEN);
+    generateKingMoves<GEN_CAPTURES>(pos, ml);
 
-    // Add quiet queen promotions: they are forcing and belong in qsearch.
+    // Quiet queen promotions belong in tactical / capture stages.
     const Color us = Color(pos.side);
     const Bitboard pawns = pos.pieces(us, PAWN);
     const Bitboard empty = ~pos.occupied;
@@ -236,4 +273,14 @@ void generateCaptures(const Position& pos, MoveList& ml) {
             addPawnPromotionQueen(ml, Square(to + 8), to, false);
         }
     }
+}
+
+void generateQuiets(const Position& pos, MoveList& ml) {
+    ml.clear();
+    generatePawnMoves<GEN_QUIETS>(pos, ml);
+    generatePieceMoves<GEN_QUIETS>(pos, ml, KNIGHT);
+    generatePieceMoves<GEN_QUIETS>(pos, ml, BISHOP);
+    generatePieceMoves<GEN_QUIETS>(pos, ml, ROOK);
+    generatePieceMoves<GEN_QUIETS>(pos, ml, QUEEN);
+    generateKingMoves<GEN_QUIETS>(pos, ml);
 }

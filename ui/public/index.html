@@ -1,61 +1,114 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-atmosphere="on" data-mood="shadow">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>离弦 Lixian · 对弈</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%239c2a24'/%3E%3Cpath d='M18 46 L46 18 M28 18 H46 V36' stroke='%23f8efdc' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>离弦 Lixian 2.0 · 难知如阴，侵略如火</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%239e231c'/%3E%3Crect x='5' y='5' width='54' height='54' rx='6' fill='none' stroke='%23f4e3c1' stroke-opacity='0.45' stroke-width='2'/%3E%3Cpath d='M18 46 L46 18 M28 18 H46 V36' stroke='%23f8efdc' stroke-width='5.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <canvas id="atmoCanvas" class="atmo-canvas" aria-hidden="true"></canvas>
+  <div class="atmo-vignette" aria-hidden="true"></div>
   <div class="paper-grain" aria-hidden="true"></div>
-  <div class="ambient ambient-a"></div>
-  <div class="ambient ambient-b"></div>
 
   <div class="app">
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true"><span>弦</span></div>
-        <div>
-          <h1>离弦 <span>LIXIAN</span></h1>
-          <p>弦上弈 · 落子无悔</p>
+        <div class="brand-text">
+          <h1>离弦 <span>LIXIAN 2.0</span></h1>
+          <p>难知如阴 · 侵略如火</p>
         </div>
       </div>
+
       <div class="top-actions">
-        <span id="serverStatus" class="pill">连接引擎中</span>
+        <span id="serverStatus" class="pill" title="本地引擎状态">连接引擎中</span>
+
+        <button
+          id="atmosphereToggle"
+          class="mode-toggle active"
+          type="button"
+          aria-pressed="true"
+          title="切换氛围模式：开启后画面、粒子与特效随离弦局势实时演化"
+        >
+          <span class="toggle-dot" aria-hidden="true"></span>
+          <span class="toggle-label">氛围模式</span>
+          <span id="atmoStateText" class="toggle-state">开</span>
+        </button>
+
+        <button
+          id="soundToggle"
+          class="mode-toggle sound-toggle active"
+          type="button"
+          aria-pressed="true"
+          title="开启或关闭落子、吃子、将军与绝杀音效"
+        >
+          <span class="sound-icon" aria-hidden="true">♪</span>
+          <span class="toggle-label">音效</span>
+          <span id="soundStateText" class="toggle-state">开</span>
+        </button>
+
         <button id="newGameTop" class="btn btn-primary" type="button">新对局</button>
       </div>
     </header>
 
     <main class="layout">
       <section class="board-column" aria-label="棋盘区域">
+        <div id="moodBar" class="mood-bar" aria-live="polite">
+          <div class="mood-left">
+            <span class="mood-seal" aria-hidden="true"></span>
+            <strong id="moodTitle">难知如阴</strong>
+            <span id="moodSub" class="mood-sub">沉渊蓄势 · 静待开弦</span>
+          </div>
+          <div class="mood-right">
+            <span class="mood-meter-label">压迫感</span>
+            <div class="mood-meter" aria-hidden="true">
+              <div id="moodMeterFill" class="mood-meter-fill"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="player-strip" id="topPlayer">
           <div class="player-id">
             <span id="topDot" class="color-dot"></span>
-            <div>
-              <strong id="topName">离弦</strong>
+            <div class="player-meta">
+              <div class="player-name-row">
+                <strong id="topName">离弦</strong>
+                <span id="topMatDiff" class="mat-diff hidden"></span>
+              </div>
               <small id="topSub">黑方 · 引擎</small>
             </div>
           </div>
-          <span id="topTag" class="tag">思考机器</span>
+          <div class="player-right">
+            <div id="topCaptures" class="captures" aria-label="吃子"></div>
+            <span id="topTag" class="tag">LIXIAN</span>
+          </div>
         </div>
 
-        <div class="board-frame">
+        <div id="boardFrame" class="board-frame">
           <div class="board-shell">
             <div id="board" class="board" role="grid" aria-label="国际象棋棋盘"></div>
-            <div id="thinking" class="thinking hidden" role="status">
-              <span class="spinner" aria-hidden="true"></span>
-              <span>离弦正在计算…</span>
+            <svg id="boardArrows" class="board-arrows" viewBox="0 0 800 800" aria-hidden="true"></svg>
+            <div id="fxLayer" class="fx-layer" aria-hidden="true"></div>
+
+            <div id="callout" class="callout hidden" aria-hidden="true">
+              <span id="calloutText">将军</span>
             </div>
+
+            <div id="thinking" class="thinking-pill hidden" role="status">
+              <span class="spinner" aria-hidden="true"></span>
+              <span>离弦演算中…</span>
+            </div>
+
             <div id="promotion" class="promotion hidden" role="dialog" aria-modal="true" aria-label="选择升变棋子">
               <div class="promo-card">
                 <p>择子升变</p>
-                <div class="promo-options">
-                  <button type="button" data-piece="q">后</button>
-                  <button type="button" data-piece="r">车</button>
-                  <button type="button" data-piece="b">象</button>
-                  <button type="button" data-piece="n">马</button>
+                <div id="promoOptions" class="promo-options">
+                  <button type="button" data-piece="q"><span class="promo-icon"></span><span>后</span></button>
+                  <button type="button" data-piece="r"><span class="promo-icon"></span><span>车</span></button>
+                  <button type="button" data-piece="b"><span class="promo-icon"></span><span>象</span></button>
+                  <button type="button" data-piece="n"><span class="promo-icon"></span><span>马</span></button>
                 </div>
                 <button type="button" id="promoCancel" class="promo-cancel">取消</button>
               </div>
@@ -66,20 +119,32 @@
         <div class="player-strip" id="bottomPlayer">
           <div class="player-id">
             <span id="bottomDot" class="color-dot"></span>
-            <div>
-              <strong id="bottomName">你</strong>
+            <div class="player-meta">
+              <div class="player-name-row">
+                <strong id="bottomName">你</strong>
+                <span id="bottomMatDiff" class="mat-diff hidden"></span>
+              </div>
               <small id="bottomSub">白方 · 人类</small>
             </div>
           </div>
-          <span id="bottomTag" class="tag tag-you">你</span>
+          <div class="player-right">
+            <div id="bottomCaptures" class="captures" aria-label="吃子"></div>
+            <span id="bottomTag" class="tag tag-you">你</span>
+          </div>
         </div>
 
         <div class="status-row">
           <div id="status" class="status" aria-live="polite">准备开始…</div>
           <div class="status-actions">
-            <button id="flipBtn" class="btn btn-ghost" type="button" title="翻转棋盘（快捷键 F）">翻转</button>
+            <button id="flipBtn" class="btn btn-flip" type="button" title="翻转棋盘（快捷键 F）">
+              <span aria-hidden="true">⇅</span>
+              <span>翻转棋盘</span>
+              <kbd>F</kbd>
+            </button>
             <button id="undoBtn" class="btn btn-ghost" type="button" disabled>悔棋</button>
             <button id="resignBtn" class="btn btn-ghost danger" type="button">认输</button>
+            <button id="copyPgnBtn" class="btn btn-ghost btn-compact" type="button" title="复制 PGN 棋谱">PGN</button>
+            <button id="copyFenBtn" class="btn btn-ghost btn-compact" type="button" title="复制当前 FEN">FEN</button>
           </div>
         </div>
       </section>
@@ -87,58 +152,96 @@
       <aside class="side">
         <section class="panel eval-panel">
           <div class="panel-head">
-            <h2>胜率</h2>
-            <span class="panel-note">引擎估算 · 白方视角</span>
+            <h2>局势评估</h2>
+            <span id="engineBadge" class="panel-badge">等待引擎</span>
           </div>
           <div class="win-row">
             <div class="win-number engine">
               <strong id="engineWin">50<span>%</span></strong>
-              <small>离弦</small>
+              <small>离弦胜率</small>
             </div>
             <div class="win-divider" aria-hidden="true"></div>
             <div class="win-number human">
               <strong id="humanWin">50<span>%</span></strong>
-              <small>你</small>
+              <small>你的胜率</small>
             </div>
           </div>
-          <div class="eval-bar" role="img" aria-label="白方胜率条">
+          <div id="evalBar" class="eval-bar" role="img" aria-label="白方胜率条">
             <div id="whiteFill" class="white-fill"></div>
             <div class="eval-mid" aria-hidden="true"></div>
           </div>
-          <div class="bar-legend"><span id="whitePctLabel">白方 50%</span><span id="blackPctLabel">黑方 50%</span></div>
+          <div class="bar-legend">
+            <span id="whitePctLabel">白方 50%</span>
+            <span id="blackPctLabel">黑方 50%</span>
+          </div>
           <div class="eval-foot">
             <span id="evalText" class="eval-text">+0.00</span>
             <span id="evalMeta">等待引擎评估</span>
           </div>
           <div class="engine-line">
-            <span>深度 <b id="depth">—</b></span>
-            <span><b id="nodes">—</b> nodes</span>
-            <span id="pv" class="pv">—</span>
+            <div class="telemetry-stats">
+              <span>深度 <b id="depth">—</b></span>
+              <span>节点 <b id="nodes">—</b></span>
+              <span>速度 <b id="nps">—</b></span>
+            </div>
+            <div class="pv-header">
+              <span>主变预测 (PV)</span>
+              <label class="mini-check">
+                <input id="pvArrowToggle" type="checkbox">
+                <span>主变箭头</span>
+              </label>
+            </div>
+            <div id="pv" class="pv">—</div>
           </div>
         </section>
 
         <section class="panel setup-panel">
           <div class="panel-head">
             <h2>对局设置</h2>
-            <span id="settingsHint" class="panel-note">点“开始新对局”生效</span>
+            <span id="settingsHint" class="panel-note">点击“开始新对局”生效</span>
           </div>
 
-          <label class="field-label">你的颜色</label>
+          <label class="field-label">你的执子</label>
           <div class="segmented" id="colorChoice" role="group" aria-label="选择执子颜色">
             <button type="button" data-color="white" class="active">白方</button>
             <button type="button" data-color="black">黑方</button>
             <button type="button" data-color="random">随机</button>
           </div>
 
-          <label class="field-label" for="timeRange">每步思考 <output id="timeOut">1000 ms</output></label>
+          <label class="field-label" for="timeRange">
+            <span>每步思考时间</span>
+            <output id="timeOut">1000 ms</output>
+          </label>
           <input id="timeRange" class="range" type="range" min="100" max="5000" step="100" value="1000">
 
-          <label class="field-label" for="aggrRange">进攻欲望 <output id="aggrOut">140</output></label>
-          <input id="aggrRange" class="range" type="range" min="80" max="220" step="5" value="140">
+          <label class="field-label" for="aggrRange">
+            <span>进攻欲望 (Aggression)</span>
+            <output id="aggrOut">140 · 侵略如火</output>
+          </label>
+          <div class="aggr-presets" id="aggrPresets" role="group" aria-label="进攻风格预设">
+            <button type="button" data-aggr="100"><b>100</b><span>纯粹最强</span></button>
+            <button type="button" data-aggr="120"><b>120</b><span>均衡锋利</span></button>
+            <button type="button" data-aggr="140" class="active"><b>140</b><span>侵略如火</span></button>
+            <button type="button" data-aggr="160"><b>160</b><span>疯魔弃子</span></button>
+          </div>
+          <input id="aggrRange" class="range" type="range" min="80" max="200" step="5" value="140">
+
+          <label class="field-label">
+            <span>并行线程 (Threads)</span>
+            <output id="threadsOut">4 线程</output>
+          </label>
+          <div class="thread-grid" id="threadsChoice" role="group" aria-label="选择引擎线程数">
+            <button type="button" data-threads="1">1</button>
+            <button type="button" data-threads="2">2</button>
+            <button type="button" data-threads="3">3</button>
+            <button type="button" data-threads="4" class="active">4</button>
+            <button type="button" data-threads="5">5</button>
+            <button type="button" data-threads="6">6</button>
+          </div>
 
           <label class="switch-row">
             <input id="bookToggle" type="checkbox" checked>
-            <span>使用弃兵开局库</span>
+            <span>启用弃子开局库 (Gambit Book)</span>
           </label>
 
           <button id="newGame" class="btn btn-primary btn-block" type="button">开始新对局</button>
@@ -146,17 +249,20 @@
 
         <section class="panel moves-panel">
           <div class="panel-head">
-            <h2>棋谱</h2>
+            <h2>棋谱与战绩</h2>
             <span id="scoreboard" class="scoreboard">你 0 : 0 离弦</span>
           </div>
           <div id="moveList" class="move-list" aria-live="polite"></div>
         </section>
 
-        <p class="footnote">离弦在本机 CPU 上运行 · 浏览器只负责棋盘与通讯 · 胜率是引擎评估的近似换算</p>
+        <p class="footnote">
+          离弦 2.0 在本机 CPU 离线运行 · 支持拖拽与点击走子 · 快捷键 <code>F</code> 翻转棋盘
+        </p>
       </aside>
     </main>
   </div>
 
+  <div id="dragGhost" class="drag-ghost hidden" aria-hidden="true"></div>
   <div id="toast" class="toast hidden" role="alert"></div>
   <script type="module" src="/app.js"></script>
 </body>

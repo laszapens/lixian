@@ -1,8 +1,12 @@
 # Build outputs
 build/
+build_win/
 lixian
+lixian.exe
 perft
+perft.exe
 *.o
+*.obj
 *.a
 *.so
 
@@ -25,6 +29,7 @@ tools/nnue/cloud.json
 tools/nnue/weights/*.bin
 !tools/nnue/weights/nnue-final.bin
 !tools/nnue/weights/nnue-residual.bin
+!tools/nnue/weights/nnue-v3.bin
 
 # Python
 __pycache__/
